@@ -66,13 +66,48 @@ function languages(voices: Voice[]): { lang: string; label: string }[] {
 function preferredLanguage(voices: Voice[], locales: string[]): string | null {
   const langs = voices.map((v) => v.lang);
   for (const locale of locales) {
-    const [language, country] = locale.split(/[-_]/);
-    const exact = country !== undefined && langs.find((l) => l === `${language}_${country.toUpperCase()}`);
-    if (exact) return exact;
-    const same = langs.find((l) => l.split('_')[0] === language);
-    if (same) return same;
+    const fitting = matchingLanguage(langs, locale);
+    if (fitting) return fitting;
   }
   return langs.find((l) => l === 'en_US') || langs[0] || null;
+}
+
+/**
+ * The language of the list that fits a locale (e.g. 'de-AT'): the same
+ * language and country, else the same language; null if none does.
+ */
+function matchingLanguage(langs: string[], locale: string): string | null {
+  const [language, country] = locale.split(/[-_]/);
+  const exact = country !== undefined && langs.find((l) => l === `${language}_${country.toUpperCase()}`);
+  if (exact) return exact;
+  return langs.find((l) => l.split('_')[0] === language) ?? null;
+}
+
+/**
+ * The language a note asks for in its `lang` property (front matter), as
+ * 'de' or 'de-AT' ("de_AT" and "DE-at" are taken too); null if it has none.
+ */
+function noteLanguage(frontmatter: Record<string, unknown> | null | undefined): string | null {
+  const lang = frontmatter?.lang;
+  if (typeof lang !== 'string') return null;
+  const m = /^\s*([A-Za-z]{2,3})(?:[-_]([A-Za-z0-9]{2,8}))?(?![A-Za-z0-9])/.exec(lang);
+  if (!m) return null;
+  return m[2] ? `${m[1].toLowerCase()}-${m[2]}` : m[1].toLowerCase();
+}
+
+/**
+ * The voice for a note in the language `lang` (e.g. 'de' or 'de-AT'): the
+ * chosen voice if it is installed and speaks that language, else an
+ * installed voice in it; null if no installed voice speaks it.
+ */
+function voiceForLanguage(voices: Voice[], chosen: string, lang: string): string | null {
+  const installed = voices.filter((v) => v.installed);
+  const language = lang.split(/[-_]/)[0];
+  const current = installed.find((v) => v.key === chosen);
+  if (current && current.lang.split('_')[0] === language) return chosen;
+  const fitting = matchingLanguage(installed.map((v) => v.lang), lang);
+  if (!fitting) return null;
+  return installed.filter((v) => v.lang === fitting).sort(byLanguageThenName)[0].key;
 }
 
 /**
@@ -127,5 +162,5 @@ function sampleText(v: Voice): string {
 
 export {
   languageName, voiceName, voiceLabel, languages, preferredLanguage, chooseVoice, sampleText,
-  byLanguageThenName,
+  byLanguageThenName, noteLanguage, voiceForLanguage,
 };

@@ -141,6 +141,13 @@ You can download as many voices as you like and switch between them under
 e-book viewer can use them too, and they need downloading only once per
 computer.
 
+**Notes in other languages.** Give a note a `lang` property (for example
+`lang: de`, or `lang: de-AT`), and a voice in that language reads it: the
+chosen voice if it speaks that language, else an installed voice of it
+(with the Edge voices, one of Microsoft's). If no voice speaks it, the
+chosen voice reads the note and a notice says so. Notes without `lang` are
+read by the chosen voice.
+
 ## Microsoft Edge voices (online)
 
 Under **Settings → Read Aloud → Speech engine**, choose **Microsoft Edge
@@ -256,7 +263,8 @@ Obsidian's settings.
 **Voice**
 
 - **Voice** – the voice that reads: an installed Piper voice, or an Edge
-  voice (those in your system's language come first).
+  voice (those in your system's language come first). A note with a
+  `lang` property is read by a voice in that language (see step 3).
 - **Listen to this voice** – click it to hear a sample sentence.
 - **Speed** – 1 is the voice's own pace. With Piper, changing it while
   reading reloads the voice, which causes a short pause.
