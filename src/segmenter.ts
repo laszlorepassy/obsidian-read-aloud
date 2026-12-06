@@ -13,6 +13,8 @@
  * targets, embeds, code and comments are left out.
  */
 
+import { mathSpans } from './spoken-math.ts';
+
 const FENCE = /^\s*(```+|~~~+)/;
 const MATH_FENCE = /^\s*\$\$\s*$/;
 const COMMENT_FENCE = /^\s*%%\s*$/;
@@ -31,11 +33,18 @@ export interface Block {
   kind: 'heading' | 'table' | 'callout' | 'quote' | 'item' | 'paragraph';
 }
 
-/** A sentence: its source range, what is spoken, and its block's range. */
+/**
+ * A sentence: its source range, its plain text, and its block's range.
+ * `text` is what reading view finds in the rendered note. `spoken` is the
+ * same sentence with its LaTeX formulas still in it, which the voice
+ * reads as words (see spoken.ts); `heading` tells that its block is a heading.
+ */
 export interface Sentence {
   from: number;
   to: number;
   text: string;
+  spoken: string;
+  heading: boolean;
   block: { from: number; to: number };
 }
 
@@ -127,13 +136,32 @@ function blocks(text: string): Block[] {
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…' };
 
-/** Turns a piece of Markdown source into the words that are spoken. */
-function speakable(source: string): string {
+/** Stands in for a formula while the Markdown around it is cleaned. */
+const FORMULA_MARK = (i: number): string => `${i}`;
+
+/**
+ * Turns a piece of Markdown source into the words that are spoken. With
+ * `keepMath` the formulas (`$x^2$`) stay as written, for spoken.ts to turn
+ * into words; without it their dollar signs are dropped, which is the text
+ * reading view shows.
+ */
+function speakable(source: string, keepMath = false): string {
   let s = source;
   s = s.replace(/^\[\^[^\]]*\]:\s*/, '');                         // footnote definition
   s = s.replace(/\s+#+\s*$/, '');                                 // closing #s of a heading
   s = s.replace(/%%[\s\S]*?%%/g, ' ');                         // Obsidian comments
   s = s.replace(/<!--[\s\S]*?-->/g, ' ');
+  const formulas: string[] = [];
+  if (keepMath) {
+    let kept = '';
+    let position = 0;
+    for (const { start, end } of mathSpans(s)) {
+      kept += s.slice(position, start) + FORMULA_MARK(formulas.length);
+      formulas.push(s.slice(start, end));
+      position = end;
+    }
+    s = kept + s.slice(position);
+  }
   s = s.replace(/!\[\[[^\]]*\]\]/g, ' ');                      // embeds
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ');                 // images
   s = s.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, '$2');          // [[note|alias]]
@@ -165,7 +193,29 @@ function speakable(source: string): string {
     s = s.split('|').map((c) => c.trim()).filter(Boolean).join(', ');
   }
   s = s.replace(/\s+/g, ' ').trim();
+  s = s.replace(/(\d+)/g, (_m: string, i: string) => formulas[Number(i)] ?? '');
   return /[\p{L}\p{N}]/u.test(s) ? s : '';
+}
+
+/**
+ * Splits words joined in code style, so the voice reads them as words:
+ * camelCase, PascalCase, an acronym before a word (XMLParser), and letters
+ * before digits (Base64Encoder). A single letter stays with its neighbour,
+ * so GmbH, kWh, iPhone and H2O stay as they are; snake_case is left alone.
+ * Only what is spoken changes: the sentence's text still matches the
+ * rendered note, where reading view finds it.
+ */
+function splitJoinedWords(text: string): string {
+  return text.replace(/[\p{L}\p{N}]+/gu, (word) => {
+    const parts = word.split(/(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}{2})|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{Lu})/u);
+    const joined: string[] = [];
+    for (const part of parts) {
+      const last = joined.length - 1;
+      if (last >= 0 && (/^\p{L}$/u.test(part) || /^\p{L}$/u.test(joined[last]))) joined[last] += part;
+      else joined.push(part);
+    }
+    return joined.join(' ');
+  });
 }
 
 /**
@@ -301,13 +351,17 @@ function segment(source: string, { maxLength = 300 }: { maxLength?: number } = {
         const piece = body.slice(start + x, start + y);
         const text = speakable(piece);
         if (!text) continue;
+        const spoken = speakable(piece, true);
         const lead = piece.length - piece.trimStart().length;
         const trail = piece.length - piece.trimEnd().length;
-        result.push({ from: b.from + start + x + lead, to: b.from + start + y - trail, text, block });
+        result.push({
+          from: b.from + start + x + lead, to: b.from + start + y - trail, text,
+          spoken, heading: b.kind === 'heading', block,
+        });
       }
     }
   }
   return result;
 }
 
-export { segment, speakable, blocks, cut, sentenceStarts };
+export { segment, speakable, splitJoinedWords, blocks, cut, sentenceStarts };

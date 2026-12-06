@@ -1,11 +1,13 @@
 import {
   Plugin, PluginSettingTab, Notice, MarkdownView, FileSystemAdapter, Modal, MarkdownRenderer,
-  Component, setIcon, setTooltip, getLanguage,
+  Component, setIcon, setTooltip, getLanguage, normalizePath,
 } from 'obsidian';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { segment, speakable as segmentText } from './segmenter.ts';
+import { spokenText, parseLexicon, languageOfVoice } from './spoken.ts';
+import type { LexiconEntry } from './spoken.ts';
 import { matchText, keyLength } from './text-match.ts';
 import { PiperClient } from './piper-client.ts';
 import {
@@ -37,6 +39,7 @@ export interface ReadAloudSettings {
   maxLength: number;
   paragraphPause: number;
   follow: boolean;
+  lexicon: string;
 }
 
 /** A piece of a sentence's audio, as Piper sends it. */
@@ -69,6 +72,8 @@ interface Session {
   loading: boolean;
   /** The Piper .onnx file, or the Edge voice, read with. */
   model: string | null;
+  /** The pronunciation lexicon, as it was when reading started. */
+  lexicon: LexiconEntry[];
 }
 
 /** The parts of the two speech clients that reading uses. */
@@ -137,6 +142,7 @@ const DEFAULT_SETTINGS: ReadAloudSettings = {
   maxLength: 300,
   paragraphPause: 0.5,
   follow: true,
+  lexicon: '',         // empty: no pronunciation lexicon
 };
 
 /**
@@ -342,6 +348,28 @@ class ReadAloudPlugin extends Plugin {
   }
 
   /**
+   * The pronunciation lexicon: the note named in the settings, read afresh
+   * each time reading starts. A note that is missing or unreadable gives an
+   * empty lexicon, with a message in the console.
+   */
+  async loadLexicon(): Promise<LexiconEntry[]> {
+    const file = this.settings.lexicon.trim();
+    if (!file) return [];
+    try {
+      const adapter = this.app.vault.adapter;
+      const where = normalizePath(file);
+      if (!(await adapter.exists(where))) {
+        console.warn(`Read Aloud: the pronunciation lexicon "${file}" does not exist.`);
+        return [];
+      }
+      return parseLexicon(await adapter.read(where));
+    } catch (err) {
+      console.warn('Read Aloud: the pronunciation lexicon could not be read:', err);
+      return [];
+    }
+  }
+
+  /**
    * What to read with: the Edge voice, or the .onnx file of the Piper voice
    * (null if none is installed).
    */
@@ -430,7 +458,7 @@ class ReadAloudPlugin extends Plugin {
     // `loading` lasts until the first sound: starting calibre and loading the
     // voice takes a few seconds the first time.
     const session: Session = {
-      view, cm, file: view.file, current: null, next: null, paused: false, loading: true, model: null,
+      view, cm, file: view.file, current: null, next: null, paused: false, loading: true, model: null, lexicon: [],
     };
     this.session = session;
     this.updateStatus();
@@ -440,6 +468,7 @@ class ReadAloudPlugin extends Plugin {
 
     try {
       session.model = await this.voiceModel();
+      session.lexicon = await this.loadLexicon();
     } catch (err) {
       if (this.session === session) this.stop();
       if (!this.usingEdge()) this.piper.stop();   // a server that does not answer is started anew next time
@@ -502,7 +531,9 @@ class ReadAloudPlugin extends Plugin {
     };
     const speaker = this.speaker();
     if (session.model) speaker.setVoice(session.model, this.settings.speed);
-    speaker.speak(track.id, seg.text);
+    speaker.speak(track.id, spokenText(seg.spoken, languageOfVoice(session.model), {
+      heading: seg.heading, lexicon: session.lexicon,
+    }));
     return track;
   }
 
@@ -1060,6 +1091,14 @@ class ReadAloudSettingTab extends PluginSettingTab {
               + '(an .onnx file with its .onnx.json) can be put in this folder too. Click "Check again" '
               + 'above after changing it.',
             control: { type: 'text', key: 'voicesDir', placeholder: 'calibre\'s voices folder' },
+          },
+          {
+            name: 'Pronunciation lexicon',
+            desc: 'Leave empty for none. The path of a note in this vault with a table of columns written, '
+              + 'spoken and (optional) language, such as "Settings/Lexicon.md". Whole words in it are '
+              + 'spoken as the spoken column says; the note itself stays as it is. Read when reading starts.',
+            aliases: ['respell', 'pronunciation', 'words'],
+            control: { type: 'text', key: 'lexicon', placeholder: 'Path of a note' },
           },
         ],
       },

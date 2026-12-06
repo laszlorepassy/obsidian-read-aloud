@@ -223,10 +223,52 @@ characters by default), so reading never slows down.
 Left out:
 
 - the properties at the top of the note (front matter),
-- code blocks, math and `%% comments %%`,
+- code blocks, `$$` math blocks and `%% comments %%`,
 - embedded images and notes,
 - link addresses (the link text is read),
 - Markdown syntax (`**`, `#`, `-` and so on).
+
+Words joined in code style are read as separate words: `camelCase` as
+"camel Case", `XMLParser` as "XML Parser", `Base64` as "Base 64".
+
+A few more things are changed on their way to the voice, never in the
+note, and always in the language of the voice that reads:
+
+- Inline formulas such as `$x^2 + \sin y$` are read as words ("x squared
+  plus sine y"); a price like `$5` stays as it is. German, English and
+  Hungarian have words for them; in another language the symbols and
+  the names of the commands are read.
+- Operators between operands are read as words: `a * b = c` as "a times
+  b equals c", `θ/2` as "θ divided by 2", `-2` as "minus 2". Ranges
+  (`3-5`), `C++`, `*.md`, `und/oder` and the like stay. German, English
+  and Hungarian only.
+- Dates, times and durations: `2026-12-25` is read as "25. Dezember
+  2026" (German), "December 25, 2026" (English) or "2026. december 25."
+  (Hungarian), `14:39` as "14 Uhr 39" or "14 óra 39", and `PT2H10M` as
+  "2 Stunden 10 Minuten". The digits are left to the voice.
+- A decimal point becomes a comma where the language writes one:
+  `3.14` is read as "3,14" in German or Hungarian. Version numbers
+  (`1.5.0`), dates and `1.000` are left alone.
+- `.`, `-`, `_` and `/` between letters are read as a blank:
+  `listen-notes` as "listen notes".
+- A heading gets a full stop, so the voice lowers at its end.
+- Single digits of a name like `e12` are read one by one: "e 1 2".
+
+**Pronunciation lexicon** (Advanced): the path of a note in your vault
+with a table of three columns, *written*, *spoken* and an optional
+language (`de`, `en`, `hu`; empty means every language):
+
+```
+| written      | spoken       | lang |
+|--------------|--------------|------|
+| Build        | Bild         | de   |
+| Pull Request | Pull Rikwest |      |
+```
+
+Whole words and phrases are replaced, the longest first; the note you
+read keeps its text. Lines of tab-separated `written`, `spoken` and
+`lang` work too, and a line starting with `#` is a comment. The note is
+read each time reading starts.
 
 ### Editing while reading
 
@@ -271,7 +313,7 @@ Obsidian's settings.
   follow each other with Piper's own short pause.
 - **Scroll along** – keeps the sentence being read on screen.
 
-**Advanced** – both can be left empty:
+**Advanced** – all of these can be left empty:
 
 - **Path of calibre-debug** – for calibre in an unusual place, such as the
   portable version on Windows.
@@ -279,6 +321,9 @@ Obsidian's settings.
   folder, which is shown under *Speech engine*. Piper voices from
   anywhere else (an `.onnx` file together with its `.onnx.json`) can be
   copied into this folder too; they then appear under **Voice**.
+- **Pronunciation lexicon** – the path of a note with a table of words and
+  how they are spoken, e.g. `Settings/Lexicon.md` (see *What is read, and
+  what is not*).
 
 ## Troubleshooting
 

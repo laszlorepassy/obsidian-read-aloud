@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { segment, speakable } from '../src/segmenter.ts';
+import { segment, speakable, splitJoinedWords } from '../src/segmenter.ts';
 
 const texts = (src: string, opts?: { maxLength?: number }) => segment(src, opts).map((s) => s.text);
 
@@ -56,6 +56,15 @@ test('Markdown syntax is not spoken', () => {
   assert.strictEqual(speakable('Nézd: https://example.com/a?b=1 itt ![[kép.png]]'), 'Nézd: itt');
   assert.strictEqual(speakable('snake_case_nev marad'), 'snake_case_nev marad');
   assert.strictEqual(speakable('---'), '');
+});
+
+test('words joined in code style are read as words', () => {
+  assert.strictEqual(splitJoinedWords('camelCase és PascalCase'), 'camel Case és Pascal Case');
+  assert.strictEqual(splitJoinedWords('XMLHttpRequest, IOError, getHTTPReply'), 'XML Http Request, IO Error, get HTTP Reply');
+  assert.strictEqual(splitJoinedWords('Base64Encoder, Win10, Point3D, 2FA'), 'Base 64 Encoder, Win 10, Point 3D, 2 FA');
+  assert.strictEqual(splitJoinedWords('ÁrvíztűrőTükörfúrógép'), 'Árvíztűrő Tükörfúrógép');
+  assert.strictEqual(splitJoinedWords('GmbH, kWh, iPhone, H2O, B2B, x86, PDFs, 3rd'), 'GmbH, kWh, iPhone, H2O, B2B, x86, PDFs, 3rd');
+  assert.strictEqual(splitJoinedWords('snake_case_nev, NAGY BETŰ, 2026. szeptember 27-én'), 'snake_case_nev, NAGY BETŰ, 2026. szeptember 27-én');
 });
 
 test('a paragraph is read sentence by sentence', () => {

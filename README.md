@@ -64,7 +64,14 @@ to disclose:
   heading, list item, table row); a sentence longer than 300 characters
   (adjustable) is cut at commas. Front matter, code blocks, math,
   comments, embeds and link targets are skipped; Markdown syntax is not
-  spoken.
+  spoken. Only what the voice is given is changed, never the note: words
+  joined in code style (`camelCase`, `XMLParser`, `Base64`) are spoken
+  as separate words, operators as words ("a * b" as "a times b"), inline
+  formulas (`$x^2$`) as words, dates and times in the order the voice
+  reads them, and a decimal point as a comma in languages that write
+  one. This follows the language of the voice (German, English and
+  Hungarian have words for operators, dates and formulas). An optional
+  pronunciation lexicon, a table in a note, respells single words.
 - calibre-debug is found in its usual place on each system
   (`src/calibre.ts`), including calibre from Flathub.
 - A small speech server (`src/piper_server.py`) runs inside calibre's

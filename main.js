@@ -40,6 +40,527 @@ var fs3 = __toESM(require("fs"));
 var os2 = __toESM(require("os"));
 var path3 = __toESM(require("path"));
 
+// src/spoken-math.ts
+function mathSpans(text) {
+  const spans = [];
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "\\") {
+      i += 2;
+      continue;
+    }
+    if (c === "`") {
+      const close = text.indexOf("`", i + 1);
+      i = close < 0 ? i + 1 : close + 1;
+      continue;
+    }
+    if (c !== "$") {
+      i++;
+      continue;
+    }
+    if (text[i + 1] === "$") {
+      const close = text.indexOf("$$", i + 2);
+      if (close >= 0) {
+        spans.push({ start: i, end: close + 2 });
+        i = close + 2;
+      } else {
+        i += 2;
+      }
+      continue;
+    }
+    const end = inlineEnd(text, i);
+    if (end > 0) {
+      spans.push({ start: i, end });
+      i = end;
+    } else {
+      i++;
+    }
+  }
+  return spans;
+}
+function inlineEnd(text, open) {
+  if (open + 1 >= text.length || /\s/.test(text.charAt(open + 1))) return -1;
+  for (let j = open + 1; j < text.length; j++) {
+    const c = text[j];
+    if (c === "\n") return -1;
+    if (c === "\\") j++;
+    else if (c === "$" && !/\s/.test(text.charAt(j - 1))) return j + 1;
+  }
+  return -1;
+}
+var FUNCTIONS = {
+  sin: ["sine", "Sinus", "szinusz"],
+  cos: ["cosine", "Kosinus", "koszinusz"],
+  tan: ["tangent", "Tangens", "tangens"],
+  cot: ["cotangent", "Kotangens", "kotangens"],
+  sec: ["secant", "Sekans", "szek\xE1ns"],
+  csc: ["cosecant", "Kosekans", "koszek\xE1ns"],
+  arcsin: ["arc sine", "Arkussinus", "arkusz szinusz"],
+  arccos: ["arc cosine", "Arkuskosinus", "arkusz koszinusz"],
+  arctan: ["arc tangent", "Arkustangens", "arkusz tangens"],
+  sinh: ["hyperbolic sine", "Sinus hyperbolicus", "szinusz hiperbolikusz"],
+  cosh: ["hyperbolic cosine", "Kosinus hyperbolicus", "koszinusz hiperbolikusz"],
+  tanh: ["hyperbolic tangent", "Tangens hyperbolicus", "tangens hiperbolikusz"],
+  coth: ["hyperbolic cotangent", "Kotangens hyperbolicus", "kotangens hiperbolikusz"],
+  exp: ["exponential", "Exponentialfunktion", "exponenci\xE1lis"],
+  ln: ["natural log", "nat\xFCrlicher Logarithmus", "term\xE9szetes logaritmus"],
+  log: ["log", "Logarithmus", "logaritmus"],
+  lg: ["log base ten", "dekadischer Logarithmus", "t\xEDzes alap\xFA logaritmus"],
+  det: ["determinant", "Determinante", "determin\xE1ns"],
+  lim: ["limit", "Limes", "limesz"],
+  min: ["minimum", "Minimum", "minimum"],
+  max: ["maximum", "Maximum", "maximum"],
+  arg: ["argument", "Argument", "argumentum"]
+};
+var SYMBOLS = {
+  pm: ["plus or minus", "plus minus", "plusz m\xEDnusz"],
+  mp: ["minus or plus", "minus plus", "m\xEDnusz plusz"],
+  le: ["less than or equal to", "kleiner gleich", "kisebb vagy egyenl\u0151"],
+  leq: ["less than or equal to", "kleiner gleich", "kisebb vagy egyenl\u0151"],
+  ge: ["greater than or equal to", "gr\xF6\xDFer gleich", "nagyobb vagy egyenl\u0151"],
+  geq: ["greater than or equal to", "gr\xF6\xDFer gleich", "nagyobb vagy egyenl\u0151"],
+  gt: ["greater than", "gr\xF6\xDFer als", "nagyobb mint"],
+  lt: ["less than", "kleiner als", "kisebb mint"],
+  ll: ["much less than", "viel kleiner als", "sokkal kisebb mint"],
+  gg: ["much greater than", "viel gr\xF6\xDFer als", "sokkal nagyobb mint"],
+  ne: ["not equal to", "ungleich", "nem egyenl\u0151"],
+  neq: ["not equal to", "ungleich", "nem egyenl\u0151"],
+  approx: ["approximately", "ungef\xE4hr", "k\xF6r\xFClbel\xFCl"],
+  sim: ["similar to", "\xE4hnlich zu", "hasonl\xF3"],
+  equiv: ["equivalent to", "\xE4quivalent zu", "ekvivalens"],
+  propto: ["proportional to", "proportional zu", "ar\xE1nyos"],
+  infty: ["infinity", "unendlich", "v\xE9gtelen"],
+  to: ["to", "gegen", "tart"],
+  rightarrow: ["to", "gegen", "tart"],
+  Rightarrow: ["implies", "daraus folgt", "ebb\u0151l k\xF6vetkezik"],
+  implies: ["implies", "daraus folgt", "ebb\u0151l k\xF6vetkezik"],
+  iff: ["if and only if", "genau dann wenn", "akkor \xE9s csak akkor"],
+  in: ["in", "in", "eleme"],
+  notin: ["not in", "nicht in", "nem eleme"],
+  subset: ["subset of", "Teilmenge von", "r\xE9szhalmaza"],
+  subseteq: ["subset of or equal to", "Teilmenge oder gleich", "r\xE9szhalmaza vagy egyenl\u0151"],
+  mapsto: ["maps to", "wird abgebildet auf", "lek\xE9pez\xE9s"],
+  cup: ["union", "Vereinigung", "uni\xF3"],
+  cap: ["intersection", "Schnitt", "metszet"],
+  forall: ["for all", "f\xFCr alle", "minden"],
+  exists: ["there exists", "es existiert", "l\xE9tezik"],
+  sum: ["sum", "Summe", "\xF6sszeg"],
+  prod: ["product", "Produkt", "szorzat"],
+  int: ["integral", "Integral", "integr\xE1l"],
+  oint: ["contour integral", "Kurvenintegral", "g\xF6rbe menti integr\xE1l"],
+  ldots: ["and so on", "und so weiter", "\xE9s \xEDgy tov\xE1bb"],
+  cdots: ["and so on", "und so weiter", "\xE9s \xEDgy tov\xE1bb"],
+  dots: ["and so on", "und so weiter", "\xE9s \xEDgy tov\xE1bb"],
+  prime: ["prime", "Strich", "vessz\u0151"]
+};
+var SYMBOL_CHARS = {
+  pm: "\xB1",
+  mp: "\u2213",
+  le: "\u2264",
+  leq: "\u2264",
+  ge: "\u2265",
+  geq: "\u2265",
+  gt: ">",
+  lt: "<",
+  ll: "\u226A",
+  gg: "\u226B",
+  ne: "\u2260",
+  neq: "\u2260",
+  approx: "\u2248",
+  sim: "\u223C",
+  equiv: "\u2261",
+  propto: "\u221D",
+  infty: "\u221E",
+  to: "\u2192",
+  rightarrow: "\u2192",
+  Rightarrow: "\u21D2",
+  implies: "\u21D2",
+  iff: "\u21D4",
+  in: "\u2208",
+  notin: "\u2209",
+  subset: "\u2282",
+  subseteq: "\u2286",
+  mapsto: "\u21A6",
+  cup: "\u222A",
+  cap: "\u2229",
+  forall: "\u2200",
+  exists: "\u2203",
+  sum: "\u2211",
+  prod: "\u220F",
+  int: "\u222B",
+  oint: "\u222E",
+  ldots: "\u2026",
+  cdots: "\u22EF",
+  dots: "\u2026",
+  prime: "\u2032"
+};
+var UNICODE = {
+  alpha: "\u03B1",
+  beta: "\u03B2",
+  gamma: "\u03B3",
+  delta: "\u03B4",
+  epsilon: "\u03B5",
+  varepsilon: "\u03B5",
+  zeta: "\u03B6",
+  eta: "\u03B7",
+  theta: "\u03B8",
+  vartheta: "\u03D1",
+  iota: "\u03B9",
+  kappa: "\u03BA",
+  lambda: "\u03BB",
+  mu: "\u03BC",
+  nu: "\u03BD",
+  xi: "\u03BE",
+  pi: "\u03C0",
+  rho: "\u03C1",
+  sigma: "\u03C3",
+  tau: "\u03C4",
+  upsilon: "\u03C5",
+  phi: "\u03C6",
+  varphi: "\u03C6",
+  chi: "\u03C7",
+  psi: "\u03C8",
+  omega: "\u03C9",
+  Gamma: "\u0393",
+  Delta: "\u0394",
+  Theta: "\u0398",
+  Lambda: "\u039B",
+  Xi: "\u039E",
+  Pi: "\u03A0",
+  Sigma: "\u03A3",
+  Phi: "\u03A6",
+  Psi: "\u03A8",
+  Omega: "\u03A9",
+  partial: "\u2202",
+  nabla: "\u2207",
+  ell: "\u2113",
+  cdot: "\xB7",
+  times: "\xD7",
+  "\u22C5": "\xB7",
+  "\u03D5": "\u03C6",
+  "\u03F5": "\u03B5"
+};
+var UNICODE_COMMANDS = {
+  ">": "gt",
+  "<": "lt",
+  "\xB1": "pm",
+  "\u2213": "mp",
+  "\u2264": "le",
+  "\u2265": "ge",
+  "\u226A": "ll",
+  "\u226B": "gg",
+  "\u2260": "ne",
+  "\u2248": "approx",
+  "\u223C": "sim",
+  "\u2261": "equiv",
+  "\u221D": "propto",
+  "\u221E": "infty",
+  "\u2192": "to",
+  "\u21D2": "Rightarrow",
+  "\u21D4": "iff",
+  "\u2208": "in",
+  "\u2209": "notin",
+  "\u2282": "subset",
+  "\u2286": "subseteq",
+  "\u21A6": "mapsto",
+  "\u222A": "cup",
+  "\u2229": "cap",
+  "\u2200": "forall",
+  "\u2203": "exists",
+  "\u2211": "sum",
+  "\u220F": "prod",
+  "\u222B": "int",
+  "\u222E": "oint",
+  "\u2026": "ldots",
+  "\u22EF": "cdots",
+  "\u2032": "prime"
+};
+function table(source, index) {
+  const result = {};
+  for (const [name, words] of Object.entries(source)) result[name] = words[index];
+  return result;
+}
+var ENGLISH = {
+  functions: table(FUNCTIONS, 0),
+  symbols: table(SYMBOLS, 0),
+  over: "over",
+  squareRoot: "square root of",
+  cubeRoot: "cube root of",
+  root: (n) => `root of order ${n} of`,
+  squared: "squared",
+  cubed: "cubed",
+  shortPowers: true,
+  power: "to the power of",
+  sub: "sub",
+  prime: "prime",
+  degrees: "degrees",
+  from: "from",
+  to: "to",
+  limit: "for"
+};
+var GERMAN = {
+  functions: table(FUNCTIONS, 1),
+  symbols: table(SYMBOLS, 1),
+  over: "durch",
+  squareRoot: "Wurzel aus",
+  cubeRoot: "dritte Wurzel aus",
+  root: (n) => `Wurzel ${n}-ter Ordnung aus`,
+  squared: "hoch",
+  cubed: "hoch",
+  shortPowers: false,
+  power: "hoch",
+  sub: "Index",
+  prime: "Strich",
+  degrees: "Grad",
+  from: "von",
+  to: "bis",
+  limit: "f\xFCr"
+};
+var HUNGARIAN = {
+  functions: table(FUNCTIONS, 2),
+  symbols: table(SYMBOLS, 2),
+  over: "per",
+  squareRoot: "n\xE9gyzetgy\xF6k",
+  cubeRoot: "k\xF6bgy\xF6k",
+  root: (n) => `${n}-edik gy\xF6k`,
+  squared: "n\xE9gyzet",
+  cubed: "k\xF6b",
+  shortPowers: true,
+  power: "hatv\xE1ny",
+  sub: "index",
+  prime: "vessz\u0151",
+  degrees: "fok",
+  from: "als\xF3 hat\xE1r",
+  to: "fels\u0151 hat\xE1r",
+  limit: "ha"
+};
+function wordsOf(lang) {
+  switch (lang) {
+    case "de":
+      return GERMAN;
+    case "en":
+      return ENGLISH;
+    case "hu":
+      return HUNGARIAN;
+    default:
+      return null;
+  }
+}
+var COLLAPSE = /\s+/g;
+function speak(latex, words) {
+  const out = { text: "" };
+  convert(latex, { words, limits: "none" }, out);
+  return out.text.replace(COLLAPSE, " ").trim();
+}
+function convert(s, st, out) {
+  let i = 0;
+  while (i < s.length) {
+    const c = s.charAt(i);
+    if (c === "\\") {
+      i = command(s, i, st, out);
+      continue;
+    }
+    if (c === "{" || c === "}") {
+      i++;
+      continue;
+    }
+    if (c === "^" || c === "_") {
+      i++;
+      const [argument, next] = argumentAt(s, i);
+      i = next;
+      script(argument, c === "^", st, out);
+      continue;
+    }
+    if (c === "~" || c === "&" || c === "\u2223" || c === "\u27E8" || c === "\u27E9") {
+      out.text += " ";
+      i++;
+      continue;
+    }
+    const named = UNICODE_COMMANDS[c];
+    if (named !== void 0) {
+      pad(out, word(named, st), s, i + 1);
+      i++;
+      continue;
+    }
+    out.text += UNICODE[c] ?? c;
+    if (!/\s/.test(c)) st.limits = "none";
+    i++;
+  }
+}
+function script(argument, up, st, out) {
+  const { words: w } = st;
+  const spoken = speak(argument, w);
+  if (!spoken) return;
+  if (!w) {
+    out.text += ` ${up ? "^" : "_"} ${spoken} `;
+    return;
+  }
+  const a = argument.trim();
+  const plain = a === "\\prime" || a === "'" || a === "\\circ";
+  const short = w.shortPowers && st.limits === "none" && up && (a === "2" || a === "3");
+  let prefix;
+  if (up && st.limits === "none" && a === "2") prefix = w.squared;
+  else if (up && st.limits === "none" && a === "3") prefix = w.cubed;
+  else if (up && (a === "\\prime" || a === "'")) prefix = w.prime;
+  else if (up && a === "\\circ") prefix = w.degrees;
+  else if (up && st.limits === "sum") prefix = w.to;
+  else if (!up && st.limits === "sum") prefix = w.from;
+  else if (!up && st.limits === "lim") prefix = w.limit;
+  else if (up) prefix = w.power;
+  else prefix = w.sub;
+  out.text += ` ${prefix} `;
+  if (!plain && !short) out.text += `${spoken} `;
+}
+function argumentAt(s, from) {
+  let i = from;
+  while (i < s.length && s[i] === " ") i++;
+  if (i >= s.length) return ["", i];
+  if (s[i] === "{") {
+    let depth = 0;
+    const start = i + 1;
+    for (let j = i; j < s.length; j++) {
+      const c = s[j];
+      if (c === "\\") {
+        j++;
+      } else if (c === "{") {
+        depth++;
+      } else if (c === "}" && --depth === 0) {
+        return [s.slice(start, j), j + 1];
+      }
+    }
+    return [s.slice(start), s.length];
+  }
+  if (s[i] === "\\") {
+    let j = i + 1;
+    if (j < s.length && /[A-Za-z]/.test(s.charAt(j))) {
+      while (j < s.length && /[A-Za-z]/.test(s.charAt(j))) j++;
+    } else if (j < s.length) {
+      j++;
+    }
+    return [s.slice(i, j), j];
+  }
+  return [s.charAt(i), i + 1];
+}
+var SIZES = /* @__PURE__ */ new Set([
+  "tiny",
+  "scriptsize",
+  "footnotesize",
+  "small",
+  "normalsize",
+  "large",
+  "Large",
+  "LARGE",
+  "huge",
+  "Huge",
+  "displaystyle",
+  "textstyle",
+  "scriptstyle",
+  "limits",
+  "nolimits"
+]);
+var FENCES = /* @__PURE__ */ new Set(["left", "right", "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr"]);
+var READ_ARGUMENT = /* @__PURE__ */ new Set([
+  "text",
+  "textbf",
+  "textit",
+  "mathrm",
+  "mathbf",
+  "mathit",
+  "mathcal",
+  "mathbb",
+  "mathsf",
+  "operatorname",
+  "mbox",
+  "boldsymbol",
+  "vec",
+  "hat",
+  "bar",
+  "tilde",
+  "overline",
+  "underline"
+]);
+function command(s, at, st, out) {
+  const j = at + 1;
+  if (j >= s.length) return j;
+  const first = s.charAt(j);
+  if (!/[A-Za-z]/.test(first)) {
+    if (",;:! \\>".includes(first)) out.text += " ";
+    else if (!"{}|".includes(first)) out.text += first;
+    return j + 1;
+  }
+  let k = j;
+  while (k < s.length && /[A-Za-z]/.test(s.charAt(k))) k++;
+  const name = s.slice(j, k);
+  if (SIZES.has(name)) return k;
+  if (FENCES.has(name)) return s[k] === "." ? k + 1 : k;
+  if (name === "lvert" || name === "rvert" || name === "vert" || name === "langle" || name === "rangle" || name === "quad" || name === "qquad") {
+    out.text += " ";
+    return k;
+  }
+  if (name === "frac" || name === "dfrac" || name === "tfrac") {
+    const [a, afterA] = argumentAt(s, k);
+    const [b, afterB] = argumentAt(s, afterA);
+    const over = st.words ? ` ${st.words.over} ` : " / ";
+    out.text += ` ${speak(a, st.words)}${over}${speak(b, st.words)} `;
+    return afterB;
+  }
+  if (name === "sqrt") return root(s, k, st, out);
+  if (READ_ARGUMENT.has(name)) {
+    const [a, after] = argumentAt(s, k);
+    out.text += ` ${speak(a, st.words)} `;
+    return after;
+  }
+  pad(out, word(name, st), s, k);
+  return k;
+}
+function root(s, from, st, out) {
+  let order = null;
+  let k = from;
+  let m = k;
+  while (m < s.length && s[m] === " ") m++;
+  const close = s.indexOf("]", m);
+  if (s[m] === "[" && close > 0) {
+    order = speak(s.slice(m + 1, close), st.words);
+    k = close + 1;
+  }
+  const [argument, after] = argumentAt(s, k);
+  const radicand = speak(argument, st.words);
+  const w = st.words;
+  let lead;
+  if (!w) lead = order && order !== "2" ? `${order}\u221A` : "\u221A";
+  else if (order === null || order === "2") lead = w.squareRoot;
+  else if (order === "3") lead = w.cubeRoot;
+  else lead = w.root(order);
+  out.text += ` ${lead} ${radicand} `;
+  return after;
+}
+function pad(out, spoken, s, next) {
+  if (out.text && /[\p{L}\p{N})\]]$/u.test(out.text)) out.text += " ";
+  out.text += spoken;
+  if (next < s.length && /[\p{L}\p{N}\\]/u.test(s.charAt(next))) out.text += " ";
+}
+function word(name, st) {
+  st.limits = name === "sum" || name === "prod" || name === "int" || name === "oint" ? "sum" : name === "lim" ? "lim" : "none";
+  const w = st.words;
+  const letter = UNICODE[name];
+  if (!w) return SYMBOL_CHARS[name] ?? letter ?? name;
+  return w.functions[name] ?? w.symbols[name] ?? letter ?? name;
+}
+function mathAsWords(text, lang) {
+  const spans = mathSpans(text);
+  if (spans.length === 0) return text;
+  const words = wordsOf(lang);
+  let result = "";
+  let position = 0;
+  for (const { start, end } of spans) {
+    const delimiter = text[start + 1] === "$" ? 2 : 1;
+    result += text.slice(position, start) + speak(text.slice(start + delimiter, end - delimiter), words);
+    position = end;
+  }
+  return result + text.slice(position);
+}
+
 // src/segmenter.ts
 var FENCE = /^\s*(```+|~~~+)/;
 var MATH_FENCE = /^\s*\$\$\s*$/;
@@ -134,12 +655,24 @@ function blocks(text) {
   return result;
 }
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026" };
-function speakable(source) {
+var FORMULA_MARK = (i) => `\uE000${i}\uE001`;
+function speakable(source, keepMath = false) {
   let s = source;
   s = s.replace(/^\[\^[^\]]*\]:\s*/, "");
   s = s.replace(/\s+#+\s*$/, "");
   s = s.replace(/%%[\s\S]*?%%/g, " ");
   s = s.replace(/<!--[\s\S]*?-->/g, " ");
+  const formulas = [];
+  if (keepMath) {
+    let kept = "";
+    let position = 0;
+    for (const { start, end } of mathSpans(s)) {
+      kept += s.slice(position, start) + FORMULA_MARK(formulas.length);
+      formulas.push(s.slice(start, end));
+      position = end;
+    }
+    s = kept + s.slice(position);
+  }
   s = s.replace(/!\[\[[^\]]*\]\]/g, " ");
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
   s = s.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2");
@@ -175,7 +708,20 @@ function speakable(source) {
     s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   }
   s = s.replace(/\s+/g, " ").trim();
+  s = s.replace(/(\d+)/g, (_m, i) => formulas[Number(i)] ?? "");
   return /[\p{L}\p{N}]/u.test(s) ? s : "";
+}
+function splitJoinedWords(text) {
+  return text.replace(/[\p{L}\p{N}]+/gu, (word2) => {
+    const parts = word2.split(/(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}{2})|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{Lu})/u);
+    const joined = [];
+    for (const part of parts) {
+      const last = joined.length - 1;
+      if (last >= 0 && (/^\p{L}$/u.test(part) || /^\p{L}$/u.test(joined[last]))) joined[last] += part;
+      else joined.push(part);
+    }
+    return joined.join(" ");
+  });
 }
 var UNCUTTABLE = [
   /%%[\s\S]*?%%/g,
@@ -278,13 +824,269 @@ function segment(source, { maxLength = 300 } = {}) {
         const piece = body.slice(start + x, start + y);
         const text = speakable(piece);
         if (!text) continue;
+        const spoken = speakable(piece, true);
         const lead = piece.length - piece.trimStart().length;
         const trail = piece.length - piece.trimEnd().length;
-        result.push({ from: b.from + start + x + lead, to: b.from + start + y - trail, text, block });
+        result.push({
+          from: b.from + start + x + lead,
+          to: b.from + start + y - trail,
+          text,
+          spoken,
+          heading: b.kind === "heading",
+          block
+        });
       }
     }
   }
   return result;
+}
+
+// src/spoken.ts
+function languageOfVoice(model) {
+  const name = (model ?? "").split(/[\\/]/).pop() ?? "";
+  const m = /^([a-z]{2,3})(?:[-_]|$)/i.exec(name);
+  return m?.[1] ? m[1].toLowerCase() : "";
+}
+function tableCells(line) {
+  const t = line.trim();
+  if (!t.startsWith("|")) return null;
+  const cells = [];
+  let cell = "";
+  const inner = t.slice(1);
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner.charAt(i);
+    if (c === "\\" && inner[i + 1] === "|") {
+      cell += "|";
+      i++;
+    } else if (c === "|") {
+      cells.push(cell.trim());
+      cell = "";
+    } else cell += c;
+  }
+  if (cell.trim()) cells.push(cell.trim());
+  return cells;
+}
+function unquoted(cell) {
+  const m = /^`([^`]*)`$/.exec(cell.trim());
+  return m?.[1] !== void 0 ? m[1].trim() : cell.trim();
+}
+function parseLexicon(text) {
+  const entries = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    const cells = tableCells(line) ?? (line.includes("	") ? line.split("	") : null);
+    if (!cells || cells.length < 2) continue;
+    const [written, spoken, lang] = cells.map(unquoted);
+    if (!written || spoken === void 0 || /^:?-{2,}:?$/.test(written)) continue;
+    if (written.toLowerCase() === "written" && spoken.toLowerCase() === "spoken") continue;
+    if (spoken === "=de" || spoken === "=en") continue;
+    entries.push({ written, spoken, lang: lang ? languageOfVoice(lang) || null : null });
+  }
+  return entries;
+}
+var escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function respell(text, entries, lang) {
+  const own = entries.filter((e) => e.lang === null || e.lang === lang).sort((a, b) => b.written.length - a.written.length);
+  if (own.length === 0) return text;
+  const spoken = /* @__PURE__ */ new Map();
+  for (const e of own) if (!spoken.has(e.written)) spoken.set(e.written, e.spoken);
+  const alternatives = [...spoken.keys()].map(escapeRegExp).join("|");
+  const words = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{N}_])`, "gu");
+  return text.replace(words, (m) => spoken.get(m) ?? m);
+}
+function circledNumbers(text) {
+  return text.replace(/[⓪①-⑳❶-❿➀-➓]/gu, (c) => {
+    const code = c.charCodeAt(0);
+    if (c === "\u24EA") return "0";
+    if (code >= 9312 && code <= 9331) return String(code - 9312 + 1);
+    if (code >= 10102 && code <= 10111) return String(code - 10102 + 1);
+    if (code >= 10112 && code <= 10121) return String(code - 10112 + 1);
+    return String(code - 10122 + 1);
+  });
+}
+var MONTHS = {
+  de: ["Januar", "Februar", "M\xE4rz", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"],
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  hu: ["janu\xE1r", "febru\xE1r", "m\xE1rcius", "\xE1prilis", "m\xE1jus", "j\xFAnius", "j\xFAlius", "augusztus", "szeptember", "okt\xF3ber", "november", "december"]
+};
+var isLeap = (y) => y % 4 === 0 && y % 100 !== 0 || y % 400 === 0;
+function dateWords(year, month, day, lang) {
+  const days = [31, isLeap(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  const name = MONTHS[lang]?.[month - 1];
+  if (year < 1 || days === void 0 || name === void 0 || day < 1 || day > days) return null;
+  if (lang === "de") return `${day}. ${name} ${year}`;
+  if (lang === "hu") return `${year}. ${name} ${day}.`;
+  return `${name} ${day}, ${year}`;
+}
+function clockWords(hour, minutes, lang) {
+  const minute = parseInt(minutes, 10);
+  if (lang === "de") return minute === 0 ? `${hour} Uhr` : `${hour} Uhr ${minute}`;
+  if (lang === "hu") return minute === 0 ? `${hour} \xF3ra` : `${hour} \xF3ra ${minute}`;
+  return `${hour}:${minutes}`;
+}
+var ISO_DATE_TIME = /(?<![\w.-])(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?(?:[+-]\d{2}:\d{2}|Z)?(?![\w-])/g;
+var ISO_DATE = /(?<![\w.-])(\d{4})-(\d{2})-(\d{2})(?![\w-])/g;
+var ISO_WEEK = /(?<![\w.-])(\d{4})-W(\d{2})(?![\w-])/g;
+var CLOCK_DE = /(?<![\w:.])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:\s?Uhr)?(?![\d:])/g;
+var CLOCK_HU = /(?<![\w:.])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:\s?(órakor|óra))?(?![\d:])/g;
+function lightDates(text, lang) {
+  if (lang !== "de" && lang !== "en" && lang !== "hu") return text;
+  const date = (y, m, d) => dateWords(+y, +m, +d, lang);
+  let s = text.replace(ISO_DATE_TIME, (all, y, mo, d, h, mi) => {
+    const day = date(y, mo, d);
+    if (day === null) return all;
+    return `${day}${lang === "de" ? " um " : lang === "en" ? ", " : " "}${clockWords(+h, mi, lang)}`;
+  });
+  s = s.replace(ISO_DATE, (all, y, mo, d) => date(y, mo, d) ?? all);
+  s = s.replace(ISO_WEEK, (_all, y, w) => lang === "de" ? `Kalenderwoche ${+w} ${y}` : lang === "en" ? `week ${+w} of ${y}` : `${y}. ${+w}. h\xE9t`);
+  if (lang === "de") s = s.replace(CLOCK_DE, (_all, h, mi) => clockWords(+h, mi, lang));
+  if (lang === "hu") {
+    s = s.replace(CLOCK_HU, (_all, h, mi, suffix) => suffix === "\xF3rakor" ? +mi === 0 ? `${+h} \xF3rakor` : `${+h} \xF3ra ${+mi} perckor` : clockWords(+h, mi, lang));
+  }
+  return s;
+}
+var units = (words) => words.map(([one, many]) => ({ one, many }));
+var UNITS = {
+  de: units([
+    ["Jahr", "Jahre"],
+    ["Monat", "Monate"],
+    ["Woche", "Wochen"],
+    ["Tag", "Tage"],
+    ["Stunde", "Stunden"],
+    ["Minute", "Minuten"],
+    ["Sekunde", "Sekunden"]
+  ]),
+  en: units([
+    ["year", "years"],
+    ["month", "months"],
+    ["week", "weeks"],
+    ["day", "days"],
+    ["hour", "hours"],
+    ["minute", "minutes"],
+    ["second", "seconds"]
+  ]),
+  // Hungarian nouns stay singular after a number.
+  hu: units([
+    ["\xE9v", "\xE9v"],
+    ["h\xF3nap", "h\xF3nap"],
+    ["h\xE9t", "h\xE9t"],
+    ["nap", "nap"],
+    ["\xF3ra", "\xF3ra"],
+    ["perc", "perc"],
+    ["m\xE1sodperc", "m\xE1sodperc"]
+  ])
+};
+var DURATION = new RegExp("(?<![\\w.-])P(?=\\d|T\\d)(?:(\\d+(?:[.,]\\d+)?)Y)?(?:(\\d+(?:[.,]\\d+)?)M)?(?:(\\d+(?:[.,]\\d+)?)W)?(?:(\\d+(?:[.,]\\d+)?)D)?(?:T(?=\\d)(?:(\\d+(?:[.,]\\d+)?)H)?(?:(\\d+(?:[.,]\\d+)?)M)?(?:(\\d+(?:[.,]\\d+)?)S)?)?(?![\\w-])", "g");
+function lightDurations(text, lang) {
+  const unitWords = UNITS[lang];
+  if (!unitWords) return text;
+  return text.replace(DURATION, (all, ...groups) => {
+    const parts = [];
+    for (let i = 0; i < unitWords.length; i++) {
+      const value = groups[i];
+      const unit = unitWords[i];
+      if (typeof value !== "string" || !unit) continue;
+      const number = value.replace(",", ".");
+      const shown = lang === "en" ? number : number.replace(".", ",");
+      parts.push(`${shown} ${parseFloat(number) === 1 ? unit.one : unit.many}`);
+    }
+    return parts.length ? parts.join(" ") : all;
+  });
+}
+var OPERATOR_WORDS = {
+  de: { times: "mal", cross: "Kreuz", plus: "plus", minus: "minus", divided: "durch", equals: "gleich" },
+  en: { times: "times", cross: "cross", plus: "plus", minus: "minus", divided: "divided by", equals: "equals" },
+  hu: { times: "szorozva", cross: "kereszt", plus: "plusz", minus: "m\xEDnusz", divided: "osztva", equals: "egyenl\u0151" }
+};
+var MINUS_SIGN = /(?<![\p{L}\p{N}])(?:[-−] ?|–)(?=\d)/gu;
+var SIGN_BEFORE_WORD = /(?<![\p{L}\p{N}_\-−])[-−](?=\p{L})/gu;
+function minusWords(text, lang) {
+  const words = OPERATOR_WORDS[lang];
+  if (!words) return text;
+  return text.replace(MINUS_SIGN, `${words.minus} `).replace(SIGN_BEFORE_WORD, `${words.minus} `);
+}
+var PLUS_SIGN = /(?<![\p{L}\p{N}+])\+(?=\d)/gu;
+var SPACED_OPERATOR = /(?<=(?<left>[\p{L}\p{N}\p{M})\]'′]))[ \t](?<op>[*·×+/÷=])[ \t](?=(?<right>[\p{L}\p{N}([\-−+√]))/gu;
+var SPACED_MINUS = /(?<=(?:(?<![\p{L}\p{N}_])\p{L}[\p{N}\p{M}]*|[)\]]))[ \t][-−][ \t](?=(?:\p{L}[\p{N}\p{M}]*(?![\p{L}\p{N}_])|[([]))/gu;
+var DIRECT_OPERATOR = /(?<=(?<left>(?<![\p{L}\p{N}_.,])(?:\p{N}+(?:[.,]\p{N}+)?|\p{L}[\p{N}\p{M}]*)|[)\]]))(?<op>[*·×+/÷=])(?=(?<right>\p{N}|\p{L}[\p{N}\p{M}]*(?![\p{L}_])|[([]))/gu;
+function operatorWord(op, left, right, words) {
+  if (op === "\xD7" && /\p{N}$/u.test(left) && /^\p{N}/u.test(right)) return words.times;
+  switch (op) {
+    case "*":
+    case "\xB7":
+      return words.times;
+    case "\xD7":
+      return words.cross;
+    case "+":
+      return words.plus;
+    case "/":
+    case "\xF7":
+      return words.divided;
+    default:
+      return words.equals;
+  }
+}
+function operatorWords(text, lang) {
+  const words = OPERATOR_WORDS[lang];
+  if (!words) return text;
+  const replaceOperator = (...args) => {
+    const groups = args[args.length - 1];
+    return ` ${operatorWord(groups.op, groups.left ?? "", groups.right ?? "", words)} `;
+  };
+  let s = text.replace(PLUS_SIGN, `${words.plus} `);
+  s = s.replace(SPACED_OPERATOR, replaceOperator);
+  s = s.replace(SPACED_MINUS, ` ${words.minus} `);
+  return s.replace(DIRECT_OPERATOR, replaceOperator);
+}
+var BLADE_INDEX = /(?<![\p{L}\p{N}_.,])(?<letter>\p{Ll})(?<digits>\p{N}{2,})(?![\p{L}\p{N}_]|[.,]\p{N})/gu;
+function bladeIndices(text) {
+  return text.replace(BLADE_INDEX, (_all, letter, digits) => `${letter} ${[...digits].join(" ")}`);
+}
+function wordSeparators(text) {
+  return text.replace(/(?<=\p{L})[._/-](?=\p{L})/gu, " ");
+}
+var decimalSeparators = /* @__PURE__ */ new Map();
+function decimalSeparator(lang) {
+  let separator = decimalSeparators.get(lang);
+  if (separator === void 0) {
+    try {
+      separator = new Intl.NumberFormat(lang).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".";
+    } catch {
+      separator = ".";
+    }
+    decimalSeparators.set(lang, separator);
+  }
+  return separator;
+}
+var DECIMAL_POINT = /(?<![\p{L}\p{N}_.,])(\d+)\.(\d+)(?![\p{L}\p{N}_]|[.,]\p{N})/gu;
+function decimalComma(text, lang) {
+  if (decimalSeparator(lang) !== ",") return text;
+  return text.replace(DECIMAL_POINT, (all, whole, fraction, offset, source) => {
+    if (fraction.length === 3) return all;
+    const next = source.slice(offset + all.length, offset + all.length + 1);
+    if (next === "." && +whole >= 1 && +whole <= 31 && fraction.length <= 2 && +fraction >= 1 && +fraction <= 12) return all;
+    return `${whole},${fraction}`;
+  });
+}
+var END_PUNCTUATION = ".!?\u2026";
+function spokenText(written, lang, options = {}) {
+  const language = languageOfVoice(lang);
+  let text = mathAsWords(written, language);
+  text = circledNumbers(text);
+  text = lightDurations(lightDates(text, language), language);
+  text = minusWords(text, language);
+  text = respell(text, options.lexicon ?? [], language);
+  text = text.replace(/`/g, "");
+  text = operatorWords(text, language);
+  text = bladeIndices(text);
+  text = splitJoinedWords(text);
+  text = wordSeparators(text);
+  text = decimalComma(text, language);
+  if (options.heading) {
+    text = text.trimEnd();
+    if (text && !END_PUNCTUATION.includes(text.slice(-1))) text += ".";
+  }
+  return text;
 }
 
 // src/text-match.ts
@@ -387,13 +1189,13 @@ var PiperClient = class {
         reject(new Error("calibre was not found. Install calibre 8.8 or newer, or set the path of calibre-debug in the settings."));
         return;
       }
-      let command = calibre.command;
+      let command2 = calibre.command;
       let args = [...calibre.args, "-e", this.scriptPath(calibre.scriptDir || this.scriptDir)];
       if (process.env.FLATPAK_ID) {
-        args = ["--host", command, ...args];
-        command = "flatpak-spawn";
+        args = ["--host", command2, ...args];
+        command2 = "flatpak-spawn";
       }
-      const proc = (0, import_child_process.spawn)(command, args, {
+      const proc = (0, import_child_process.spawn)(command2, args, {
         stdio: ["pipe", "pipe", "pipe"],
         env: Object.assign({}, process.env, { PYTHONUNBUFFERED: "1" }),
         windowsHide: true
@@ -847,9 +1649,9 @@ function cs64Digest(data, digest) {
   const offsets = CS64_COEFFICIENTS.map(([, offset]) => offset);
   const prefixed = new Uint8Array(data.length + 1);
   prefixed.set(data, 1);
-  wordsLe4Even(prefixed).forEach((word, i) => {
-    let term = mul(word, i % 2 === 0 ? keyA : keyB);
-    let offset = mul(rol16(word), i % 2 === 0 ? 4010109435 : 3273069531);
+  wordsLe4Even(prefixed).forEach((word2, i) => {
+    let term = mul(word2, i % 2 === 0 ? keyA : keyB);
+    let offset = mul(rol16(word2), i % 2 === 0 ? 4010109435 : 3273069531);
     if (i === 0) {
       term += mul(CS64_ADJUSTMENT0, factors[0]);
       offset += CS64_ADJUSTMENT1;
@@ -1345,9 +2147,9 @@ function candidates({ platform = process.platform, env = process.env, home = os.
     list.push(direct(path2.join(home, "calibre-bin", "calibre", "calibre-debug")));
     list.push(direct("/usr/bin/calibre-debug"));
     list.push(direct("/usr/local/bin/calibre-debug"));
-    for (const root of [path2.join(home, ".local", "share", "flatpak"), "/var/lib/flatpak"]) {
+    for (const root2 of [path2.join(home, ".local", "share", "flatpak"), "/var/lib/flatpak"]) {
       list.push({
-        file: path2.join(root, "app", FLATPAK_ID),
+        file: path2.join(root2, "app", FLATPAK_ID),
         command: "flatpak",
         args: ["run", "--command=calibre-debug", FLATPAK_ID],
         scriptDir: path2.join(home, ".var", "app", FLATPAK_ID, "data", "obsidian-read-aloud"),
@@ -1518,7 +2320,7 @@ function readingRange(view) {
 }
 
 // HELP.md
-var HELP_default = "# Read Aloud \u2013 user guide\n\nRead Aloud reads the open note aloud, sentence by sentence, and softly\nhighlights the sentence being read. The voice is **Piper**, a neural text-to-speech\nengine that runs on your own computer: no internet connection is needed\nwhile reading, and your notes never leave your computer.\n\nInstead of Piper, Read Aloud can also read with **Microsoft Edge's online\nvoices**, which sound clearer in some languages (Hungarian, for one). They\nneed no calibre, but they work only online and **send the text being read\nto Microsoft's servers**; see *Microsoft Edge voices (online)* below.\n\nRead Aloud works on **Windows, macOS and Linux** desktops (not on phones or\ntablets), with **Obsidian 1.13.1 or newer** (Settings \u2192 About shows your\nversion; update it there if needed). Setting it up takes three steps:\n\n1. Install calibre, which brings Piper with it.\n2. Install the plugin in your vault.\n3. Download a voice in the plugin's settings.\n\n## Why calibre?\n\nPiper exists for Windows, macOS and Linux as a program of its own too, but\nRead Aloud uses the Piper built into **calibre**, the free e-book manager\n(calibre-ebook.com). calibre has a one-click installer on every system,\nkeeps Piper up to date, and knows where to download voices from, in 58\nlanguages. You don't have to use calibre itself for anything; it only has\nto be installed. If you already listen to books with calibre's e-book\nviewer, Read Aloud uses the same voices.\n\n**calibre 8.8 or newer** is needed (from August 2025); the newest version is\nbest.\n\n## 1. Install calibre\n\n### Windows\n\n1. Go to calibre-ebook.com/download_windows and download the installer\n   (*calibre 64bit*).\n2. Run it and click through with the default settings. calibre goes to\n   `C:\\Program Files\\Calibre2`, where Read Aloud finds it by itself.\n\n**Portable calibre** (e.g. on a USB drive or without admin rights) works\ntoo, but Read Aloud cannot find it by itself: enter the full path of its\n`calibre-debug.exe` in the settings, under *Advanced \u2192 Path of\ncalibre-debug*, e.g. `D:\\Calibre Portable\\Calibre\\calibre-debug.exe`.\n\n### macOS\n\n1. Go to calibre-ebook.com/download_osx and download the `.dmg` file.\n2. Open it and drag **calibre** into **Applications**.\n3. Start calibre once from Applications, so macOS lets it run. After that\n   you can close it.\n\nRead Aloud finds calibre in `/Applications` (or in `Applications` in your\nhome folder).\n\n### Linux\n\nMost distributions' own calibre packages are **too old** (Debian 13 and\nUbuntu 24.04, for example, have calibre versions without the built-in\nPiper). Check with `calibre --version` in a terminal: if it says 8.8 or\nmore, you are done. Otherwise use one of these:\n\n**Official installer (recommended).** In a terminal:\n\n```bash\nsudo -v && wget -nv -O- https://download.calibre-ebook.com/linux-installer.sh | sudo sh /dev/stdin\n```\n\nThis puts calibre in `/opt/calibre`, and running it again later updates it.\nIf it complains about missing libraries, install them first; on\nDebian/Ubuntu:\n\n```bash\nsudo apt install wget xz-utils xdg-utils libegl1 libopengl0 libxcb-cursor0\n```\n\nWithout admin rights, calibre can go into your home folder instead:\n\n```bash\nwget -nv -O- https://download.calibre-ebook.com/linux-installer.sh | sh /dev/stdin install_dir=~/calibre-bin isolated=y\n```\n\n**Flatpak** (from Flathub):\n\n```bash\nflatpak install flathub com.calibre_ebook.calibre\n```\n\nRead Aloud finds calibre in any of these places by itself.\n\n**If Obsidian itself is a Flatpak:** Obsidian's sandbox cannot start\nprograms outside it unless you allow it. Allow it once with:\n\n```bash\nflatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian\n```\n\nThen restart Obsidian. (The AppImage or `.deb` version of Obsidian needs\nnone of this.)\n\n## 2. Install the plugin\n\nRead Aloud is not in Obsidian's community plugin list, so it is installed\nby hand:\n\n1. In your vault, open the hidden `.obsidian` folder, then `plugins` in it\n   (create `plugins` if it is not there). Hidden folders are shown with\n   Ctrl+H in most Linux file managers and Cmd+Shift+. in the macOS Finder;\n   on Windows, `.obsidian` is visible as it is.\n2. In it, create a folder named `read-aloud`.\n3. Put these three files from the plugin's GitHub page\n   (github.com/laszlorepassy/obsidian-read-aloud) into that folder:\n   `main.js`, `manifest.json` and `styles.css`.\n4. In Obsidian: **Settings \u2192 Community plugins**. If community plugins are\n   off, turn them on (\"Turn on community plugins\"). Click the refresh\n   button next to *Installed plugins*, then turn on **Read Aloud**.\n\nTo update the plugin later, replace the three files, then turn Read Aloud\noff and on again (or restart Obsidian).\n\n## 3. Download a voice\n\nOpen **Settings \u2192 Read Aloud**.\n\n1. Under **Speech engine**, a \u2713 with calibre's version shows that calibre\n   was found. If it shows \u2717, see Troubleshooting.\n2. Under **Download voices**, choose a **language**. Read Aloud offers the\n   language of your system first.\n3. Choose a **voice to download** and click **Download**. Voices are\n   20\u2013120 MB; the progress is shown under the voice.\n   - Quality: *medium* is a good balance of sound and speed; *high* sounds\n     a bit better but is slower; *low* and *x low* are the smallest.\n   - A \u2713 after a name means that voice is already installed.\n4. The voice just downloaded becomes the one that reads. Click **Listen\n   to this voice** to hear it.\n\nYou can download as many voices as you like and switch between them under\n**Voice**. The voices are stored in calibre's own folder, so calibre's\ne-book viewer can use them too, and they need downloading only once per\ncomputer.\n\n## Microsoft Edge voices (online)\n\nUnder **Settings \u2192 Read Aloud \u2192 Speech engine**, choose **Microsoft Edge\nvoices (online)**. Nothing needs installing (calibre is not needed for\nthem), and the voices are ready at once: some 300, in about 75 languages,\namong them two Hungarian ones, **No\xE9mi** (`hu-HU-NoemiNeural`, a clear\nfemale voice, chosen by itself for Hungarian systems) and **Tam\xE1s**\n(`hu-HU-TamasNeural`). Choose the voice under **Voice**, and click\n**Listen to this voice** to hear it.\n\nBefore choosing them, know this:\n\n- **Your text goes to Microsoft.** Every sentence read is sent to\n  Microsoft's speech service (speech.platform.bing.com) to be turned into\n  speech. Don't use these voices for notes that must stay on your computer;\n  Piper is there for them.\n- **It is not an official interface.** Read Aloud speaks to the service the\n  way Microsoft Edge's own *Read aloud* does (as the open-source edge-tts\n  project does). Microsoft does not offer it for other programs, and may\n  change or close it at any time; Read Aloud then says it could not reach\n  the service, and Piper still works.\n- **An internet connection is needed** while reading. Each sentence takes\n  about a second to arrive; the next sentence is fetched while the current\n  one is read, so normally there is no wait between them.\n\nEverything else (the highlight, pause, skipping, the pause between\nparagraphs, the speed) works the same as with Piper. The speed takes\neffect from the next sentence.\n\n## Reading\n\n### Starting\n\n- **Speaker icon** in the left ribbon: starts at the cursor.\n- **Right-click** in the text \u2192 **Read aloud from here**: starts at the\n  sentence you clicked.\n- **Command palette** (Ctrl+P, Cmd+P on a Mac):\n  - *Read Aloud: Read from the cursor*\n  - *Read Aloud: Read note from the start*\n\nIn reading view, reading starts at the top of the screen.\n\nThe first start takes a few seconds while calibre starts and the voice\nloads; meanwhile the status bar shows \"Starting\u2026\". After that, reading\nstarts almost immediately, and the next sentence is prepared while the\ncurrent one is read, so there are no waits between them.\n\n### Controls while reading\n\nWhile reading, the controls appear in the status bar at the bottom right:\n\n| Button | What it does |\n|---|---|\n| \u2039 | Back one sentence (or, more than two seconds into a sentence, to its start) |\n| \u23F8 / \u25B6 | Pause / resume |\n| \u203A | Forward one sentence |\n| \u23F9 | Stop |\n\nThe speaker icon in the ribbon also pauses and resumes.\n\nThese are commands too, and you can give them hotkeys under\n**Settings \u2192 Hotkeys** (search for \"Read Aloud\"):\n\n- *Pause / resume*\n- *Stop reading*\n- *Next sentence* / *Previous sentence*\n- *Next paragraph* / *Previous paragraph* \u2013 skips to the start of the next\n  paragraph, or back to the start of the previous one\n\nTip: Ctrl+Alt+Space for pause/resume, Ctrl+Alt+\u2192 / Ctrl+Alt+\u2190 for next and\nprevious sentence, and Ctrl+Alt+\u2193 / Ctrl+Alt+\u2191 for next and previous\nparagraph work well.\n\n### What is read, and what is not\n\nParagraphs, headings, list items, quotes and table rows are read, sentence\nby sentence. An unusually long sentence is cut at commas (at 300\ncharacters by default), so reading never slows down.\n\nLeft out:\n\n- the properties at the top of the note (front matter),\n- code blocks, math and `%% comments %%`,\n- embedded images and notes,\n- link addresses (the link text is read),\n- Markdown syntax (`**`, `#`, `-` and so on).\n\n### Editing while reading\n\nYou can keep typing in the note while it is read: the highlight and the\nreading position move along with your edits.\n\nIn reading view, the sentence is highlighted in the rendered text too. Opening another note in the\nsame tab stops reading.\n\n## Settings\n\nAll of these can also be found with the search box at the top of\nObsidian's settings.\n\n**Speech engine**\n\n- **Speech engine** \u2013 *Piper on this computer* (offline, needs calibre;\n  the default) or *Microsoft Edge voices (online)*, which send the text\n  being read to Microsoft (see *Microsoft Edge voices (online)*).\n- **calibre with Piper** (with Piper) \u2013 whether calibre was found, and\n  which version. *Check again* looks again, e.g. after installing or\n  updating calibre.\n- **Microsoft Edge voices** (with Edge) \u2013 whether the list of voices could\n  be loaded. Without it, the Hungarian and a few English voices can still\n  be chosen.\n\n**Voice**\n\n- **Voice** \u2013 the voice that reads: an installed Piper voice, or an Edge\n  voice (those in your system's language come first).\n- **Listen to this voice** \u2013 click it to hear a sample sentence.\n- **Speed** \u2013 1 is the voice's own pace. With Piper, changing it while\n  reading reloads the voice, which causes a short pause.\n\n**Download voices** (only with Piper) \u2013 see step 3.\n\n**Reading**\n\n- **Longest piece spoken at once** \u2013 a sentence longer than this many\n  characters is cut at commas.\n- **Pause between paragraphs** \u2013 in seconds; sentences within a paragraph\n  follow each other with Piper's own short pause.\n- **Scroll along** \u2013 keeps the sentence being read on screen.\n\n**Advanced** \u2013 both can be left empty:\n\n- **Path of calibre-debug** \u2013 for calibre in an unusual place, such as the\n  portable version on Windows.\n- **Voices folder** \u2013 where the voices are kept; empty means calibre's own\n  folder, which is shown under *Speech engine*. Piper voices from\n  anywhere else (an `.onnx` file together with its `.onnx.json`) can be\n  copied into this folder too; they then appear under **Voice**.\n\n## Troubleshooting\n\n**\"calibre was not found\"** \u2013 calibre is not installed, or not in its usual\nplace. Install it as in step 1, then click *Check\nagain* in the settings. For portable or unusual installs, enter the path of\n`calibre-debug` (`calibre-debug.exe` on Windows) under *Advanced*.\n\n**\"calibre \u2026 has no built-in Piper; Read Aloud needs calibre 8.8 or\nnewer\"** \u2013 update calibre. On Linux, a distribution package is usually the\ncause: use the official installer or Flatpak instead (see\nLinux).\n\n**\"No voice is installed yet\"** \u2013 download one under *Download voices*.\n\n**The download fails** \u2013 it needs an internet connection to\nhuggingface.co. A firewall or proxy may block it. You can also download a\nvoice by hand from huggingface.co/rhasspy/piper-voices (both the `.onnx`\nand the `.onnx.json` file) and copy them into the voices folder.\n\n**\"Piper did not start\"** or **\"Piper stopped\"** \u2013 the message shows\ncalibre's own error below. Try *Check again*; if it persists, reinstalling\nor updating calibre usually helps. On Linux with Obsidian as a Flatpak, see\nthe note at the end of Linux.\n\n**\"Could not reach Microsoft's speech service\"** or **\"Microsoft's speech\nservice did not answer\"** (Edge voices) \u2013 check the internet connection; a\nfirewall or proxy may block speech.platform.bing.com. If it keeps failing\nwhile the internet works, Microsoft may have changed the service: switch\nthe speech engine to Piper, and look for a newer Read Aloud.\n\n**No sound** \u2013 check that the system volume is not muted and that the right\noutput device is selected; try *Listen to this voice* in the settings.\n\n**The first paragraph takes long** \u2013 only the very first start after\nopening Obsidian (or after 10 idle minutes, when Read Aloud frees the\nmemory it used) needs a few seconds to load the voice.\n";
+var HELP_default = '# Read Aloud \u2013 user guide\n\nRead Aloud reads the open note aloud, sentence by sentence, and softly\nhighlights the sentence being read. The voice is **Piper**, a neural text-to-speech\nengine that runs on your own computer: no internet connection is needed\nwhile reading, and your notes never leave your computer.\n\nInstead of Piper, Read Aloud can also read with **Microsoft Edge\'s online\nvoices**, which sound clearer in some languages (Hungarian, for one). They\nneed no calibre, but they work only online and **send the text being read\nto Microsoft\'s servers**; see *Microsoft Edge voices (online)* below.\n\nRead Aloud works on **Windows, macOS and Linux** desktops (not on phones or\ntablets), with **Obsidian 1.13.1 or newer** (Settings \u2192 About shows your\nversion; update it there if needed). Setting it up takes three steps:\n\n1. Install calibre, which brings Piper with it.\n2. Install the plugin in your vault.\n3. Download a voice in the plugin\'s settings.\n\n## Why calibre?\n\nPiper exists for Windows, macOS and Linux as a program of its own too, but\nRead Aloud uses the Piper built into **calibre**, the free e-book manager\n(calibre-ebook.com). calibre has a one-click installer on every system,\nkeeps Piper up to date, and knows where to download voices from, in 58\nlanguages. You don\'t have to use calibre itself for anything; it only has\nto be installed. If you already listen to books with calibre\'s e-book\nviewer, Read Aloud uses the same voices.\n\n**calibre 8.8 or newer** is needed (from August 2025); the newest version is\nbest.\n\n## 1. Install calibre\n\n### Windows\n\n1. Go to calibre-ebook.com/download_windows and download the installer\n   (*calibre 64bit*).\n2. Run it and click through with the default settings. calibre goes to\n   `C:\\Program Files\\Calibre2`, where Read Aloud finds it by itself.\n\n**Portable calibre** (e.g. on a USB drive or without admin rights) works\ntoo, but Read Aloud cannot find it by itself: enter the full path of its\n`calibre-debug.exe` in the settings, under *Advanced \u2192 Path of\ncalibre-debug*, e.g. `D:\\Calibre Portable\\Calibre\\calibre-debug.exe`.\n\n### macOS\n\n1. Go to calibre-ebook.com/download_osx and download the `.dmg` file.\n2. Open it and drag **calibre** into **Applications**.\n3. Start calibre once from Applications, so macOS lets it run. After that\n   you can close it.\n\nRead Aloud finds calibre in `/Applications` (or in `Applications` in your\nhome folder).\n\n### Linux\n\nMost distributions\' own calibre packages are **too old** (Debian 13 and\nUbuntu 24.04, for example, have calibre versions without the built-in\nPiper). Check with `calibre --version` in a terminal: if it says 8.8 or\nmore, you are done. Otherwise use one of these:\n\n**Official installer (recommended).** In a terminal:\n\n```bash\nsudo -v && wget -nv -O- https://download.calibre-ebook.com/linux-installer.sh | sudo sh /dev/stdin\n```\n\nThis puts calibre in `/opt/calibre`, and running it again later updates it.\nIf it complains about missing libraries, install them first; on\nDebian/Ubuntu:\n\n```bash\nsudo apt install wget xz-utils xdg-utils libegl1 libopengl0 libxcb-cursor0\n```\n\nWithout admin rights, calibre can go into your home folder instead:\n\n```bash\nwget -nv -O- https://download.calibre-ebook.com/linux-installer.sh | sh /dev/stdin install_dir=~/calibre-bin isolated=y\n```\n\n**Flatpak** (from Flathub):\n\n```bash\nflatpak install flathub com.calibre_ebook.calibre\n```\n\nRead Aloud finds calibre in any of these places by itself.\n\n**If Obsidian itself is a Flatpak:** Obsidian\'s sandbox cannot start\nprograms outside it unless you allow it. Allow it once with:\n\n```bash\nflatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian\n```\n\nThen restart Obsidian. (The AppImage or `.deb` version of Obsidian needs\nnone of this.)\n\n## 2. Install the plugin\n\nRead Aloud is not in Obsidian\'s community plugin list, so it is installed\nby hand:\n\n1. In your vault, open the hidden `.obsidian` folder, then `plugins` in it\n   (create `plugins` if it is not there). Hidden folders are shown with\n   Ctrl+H in most Linux file managers and Cmd+Shift+. in the macOS Finder;\n   on Windows, `.obsidian` is visible as it is.\n2. In it, create a folder named `read-aloud`.\n3. Put these three files from the plugin\'s GitHub page\n   (github.com/laszlorepassy/obsidian-read-aloud) into that folder:\n   `main.js`, `manifest.json` and `styles.css`.\n4. In Obsidian: **Settings \u2192 Community plugins**. If community plugins are\n   off, turn them on ("Turn on community plugins"). Click the refresh\n   button next to *Installed plugins*, then turn on **Read Aloud**.\n\nTo update the plugin later, replace the three files, then turn Read Aloud\noff and on again (or restart Obsidian).\n\n## 3. Download a voice\n\nOpen **Settings \u2192 Read Aloud**.\n\n1. Under **Speech engine**, a \u2713 with calibre\'s version shows that calibre\n   was found. If it shows \u2717, see Troubleshooting.\n2. Under **Download voices**, choose a **language**. Read Aloud offers the\n   language of your system first.\n3. Choose a **voice to download** and click **Download**. Voices are\n   20\u2013120 MB; the progress is shown under the voice.\n   - Quality: *medium* is a good balance of sound and speed; *high* sounds\n     a bit better but is slower; *low* and *x low* are the smallest.\n   - A \u2713 after a name means that voice is already installed.\n4. The voice just downloaded becomes the one that reads. Click **Listen\n   to this voice** to hear it.\n\nYou can download as many voices as you like and switch between them under\n**Voice**. The voices are stored in calibre\'s own folder, so calibre\'s\ne-book viewer can use them too, and they need downloading only once per\ncomputer.\n\n## Microsoft Edge voices (online)\n\nUnder **Settings \u2192 Read Aloud \u2192 Speech engine**, choose **Microsoft Edge\nvoices (online)**. Nothing needs installing (calibre is not needed for\nthem), and the voices are ready at once: some 300, in about 75 languages,\namong them two Hungarian ones, **No\xE9mi** (`hu-HU-NoemiNeural`, a clear\nfemale voice, chosen by itself for Hungarian systems) and **Tam\xE1s**\n(`hu-HU-TamasNeural`). Choose the voice under **Voice**, and click\n**Listen to this voice** to hear it.\n\nBefore choosing them, know this:\n\n- **Your text goes to Microsoft.** Every sentence read is sent to\n  Microsoft\'s speech service (speech.platform.bing.com) to be turned into\n  speech. Don\'t use these voices for notes that must stay on your computer;\n  Piper is there for them.\n- **It is not an official interface.** Read Aloud speaks to the service the\n  way Microsoft Edge\'s own *Read aloud* does (as the open-source edge-tts\n  project does). Microsoft does not offer it for other programs, and may\n  change or close it at any time; Read Aloud then says it could not reach\n  the service, and Piper still works.\n- **An internet connection is needed** while reading. Each sentence takes\n  about a second to arrive; the next sentence is fetched while the current\n  one is read, so normally there is no wait between them.\n\nEverything else (the highlight, pause, skipping, the pause between\nparagraphs, the speed) works the same as with Piper. The speed takes\neffect from the next sentence.\n\n## Reading\n\n### Starting\n\n- **Speaker icon** in the left ribbon: starts at the cursor.\n- **Right-click** in the text \u2192 **Read aloud from here**: starts at the\n  sentence you clicked.\n- **Command palette** (Ctrl+P, Cmd+P on a Mac):\n  - *Read Aloud: Read from the cursor*\n  - *Read Aloud: Read note from the start*\n\nIn reading view, reading starts at the top of the screen.\n\nThe first start takes a few seconds while calibre starts and the voice\nloads; meanwhile the status bar shows "Starting\u2026". After that, reading\nstarts almost immediately, and the next sentence is prepared while the\ncurrent one is read, so there are no waits between them.\n\n### Controls while reading\n\nWhile reading, the controls appear in the status bar at the bottom right:\n\n| Button | What it does |\n|---|---|\n| \u2039 | Back one sentence (or, more than two seconds into a sentence, to its start) |\n| \u23F8 / \u25B6 | Pause / resume |\n| \u203A | Forward one sentence |\n| \u23F9 | Stop |\n\nThe speaker icon in the ribbon also pauses and resumes.\n\nThese are commands too, and you can give them hotkeys under\n**Settings \u2192 Hotkeys** (search for "Read Aloud"):\n\n- *Pause / resume*\n- *Stop reading*\n- *Next sentence* / *Previous sentence*\n- *Next paragraph* / *Previous paragraph* \u2013 skips to the start of the next\n  paragraph, or back to the start of the previous one\n\nTip: Ctrl+Alt+Space for pause/resume, Ctrl+Alt+\u2192 / Ctrl+Alt+\u2190 for next and\nprevious sentence, and Ctrl+Alt+\u2193 / Ctrl+Alt+\u2191 for next and previous\nparagraph work well.\n\n### What is read, and what is not\n\nParagraphs, headings, list items, quotes and table rows are read, sentence\nby sentence. An unusually long sentence is cut at commas (at 300\ncharacters by default), so reading never slows down.\n\nLeft out:\n\n- the properties at the top of the note (front matter),\n- code blocks, `$$` math blocks and `%% comments %%`,\n- embedded images and notes,\n- link addresses (the link text is read),\n- Markdown syntax (`**`, `#`, `-` and so on).\n\nWords joined in code style are read as separate words: `camelCase` as\n"camel Case", `XMLParser` as "XML Parser", `Base64` as "Base 64".\n\nA few more things are changed on their way to the voice, never in the\nnote, and always in the language of the voice that reads:\n\n- Inline formulas such as `$x^2 + \\sin y$` are read as words ("x squared\n  plus sine y"); a price like `$5` stays as it is. German, English and\n  Hungarian have words for them; in another language the symbols and\n  the names of the commands are read.\n- Operators between operands are read as words: `a * b = c` as "a times\n  b equals c", `\u03B8/2` as "\u03B8 divided by 2", `-2` as "minus 2". Ranges\n  (`3-5`), `C++`, `*.md`, `und/oder` and the like stay. German, English\n  and Hungarian only.\n- Dates, times and durations: `2026-12-25` is read as "25. Dezember\n  2026" (German), "December 25, 2026" (English) or "2026. december 25."\n  (Hungarian), `14:39` as "14 Uhr 39" or "14 \xF3ra 39", and `PT2H10M` as\n  "2 Stunden 10 Minuten". The digits are left to the voice.\n- A decimal point becomes a comma where the language writes one:\n  `3.14` is read as "3,14" in German or Hungarian. Version numbers\n  (`1.5.0`), dates and `1.000` are left alone.\n- `.`, `-`, `_` and `/` between letters are read as a blank:\n  `listen-notes` as "listen notes".\n- A heading gets a full stop, so the voice lowers at its end.\n- Single digits of a name like `e12` are read one by one: "e 1 2".\n\n**Pronunciation lexicon** (Advanced): the path of a note in your vault\nwith a table of three columns, *written*, *spoken* and an optional\nlanguage (`de`, `en`, `hu`; empty means every language):\n\n```\n| written      | spoken       | lang |\n|--------------|--------------|------|\n| Build        | Bild         | de   |\n| Pull Request | Pull Rikwest |      |\n```\n\nWhole words and phrases are replaced, the longest first; the note you\nread keeps its text. Lines of tab-separated `written`, `spoken` and\n`lang` work too, and a line starting with `#` is a comment. The note is\nread each time reading starts.\n\n### Editing while reading\n\nYou can keep typing in the note while it is read: the highlight and the\nreading position move along with your edits.\n\nIn reading view, the sentence is highlighted in the rendered text too. Opening another note in the\nsame tab stops reading.\n\n## Settings\n\nAll of these can also be found with the search box at the top of\nObsidian\'s settings.\n\n**Speech engine**\n\n- **Speech engine** \u2013 *Piper on this computer* (offline, needs calibre;\n  the default) or *Microsoft Edge voices (online)*, which send the text\n  being read to Microsoft (see *Microsoft Edge voices (online)*).\n- **calibre with Piper** (with Piper) \u2013 whether calibre was found, and\n  which version. *Check again* looks again, e.g. after installing or\n  updating calibre.\n- **Microsoft Edge voices** (with Edge) \u2013 whether the list of voices could\n  be loaded. Without it, the Hungarian and a few English voices can still\n  be chosen.\n\n**Voice**\n\n- **Voice** \u2013 the voice that reads: an installed Piper voice, or an Edge\n  voice (those in your system\'s language come first).\n- **Listen to this voice** \u2013 click it to hear a sample sentence.\n- **Speed** \u2013 1 is the voice\'s own pace. With Piper, changing it while\n  reading reloads the voice, which causes a short pause.\n\n**Download voices** (only with Piper) \u2013 see step 3.\n\n**Reading**\n\n- **Longest piece spoken at once** \u2013 a sentence longer than this many\n  characters is cut at commas.\n- **Pause between paragraphs** \u2013 in seconds; sentences within a paragraph\n  follow each other with Piper\'s own short pause.\n- **Scroll along** \u2013 keeps the sentence being read on screen.\n\n**Advanced** \u2013 all of these can be left empty:\n\n- **Path of calibre-debug** \u2013 for calibre in an unusual place, such as the\n  portable version on Windows.\n- **Voices folder** \u2013 where the voices are kept; empty means calibre\'s own\n  folder, which is shown under *Speech engine*. Piper voices from\n  anywhere else (an `.onnx` file together with its `.onnx.json`) can be\n  copied into this folder too; they then appear under **Voice**.\n- **Pronunciation lexicon** \u2013 the path of a note with a table of words and\n  how they are spoken, e.g. `Settings/Lexicon.md` (see *What is read, and\n  what is not*).\n\n## Troubleshooting\n\n**"calibre was not found"** \u2013 calibre is not installed, or not in its usual\nplace. Install it as in step 1, then click *Check\nagain* in the settings. For portable or unusual installs, enter the path of\n`calibre-debug` (`calibre-debug.exe` on Windows) under *Advanced*.\n\n**"calibre \u2026 has no built-in Piper; Read Aloud needs calibre 8.8 or\nnewer"** \u2013 update calibre. On Linux, a distribution package is usually the\ncause: use the official installer or Flatpak instead (see\nLinux).\n\n**"No voice is installed yet"** \u2013 download one under *Download voices*.\n\n**The download fails** \u2013 it needs an internet connection to\nhuggingface.co. A firewall or proxy may block it. You can also download a\nvoice by hand from huggingface.co/rhasspy/piper-voices (both the `.onnx`\nand the `.onnx.json` file) and copy them into the voices folder.\n\n**"Piper did not start"** or **"Piper stopped"** \u2013 the message shows\ncalibre\'s own error below. Try *Check again*; if it persists, reinstalling\nor updating calibre usually helps. On Linux with Obsidian as a Flatpak, see\nthe note at the end of Linux.\n\n**"Could not reach Microsoft\'s speech service"** or **"Microsoft\'s speech\nservice did not answer"** (Edge voices) \u2013 check the internet connection; a\nfirewall or proxy may block speech.platform.bing.com. If it keeps failing\nwhile the internet works, Microsoft may have changed the service: switch\nthe speech engine to Piper, and look for a newer Read Aloud.\n\n**No sound** \u2013 check that the system volume is not muted and that the right\noutput device is selected; try *Listen to this voice* in the settings.\n\n**The first paragraph takes long** \u2013 only the very first start after\nopening Obsidian (or after 10 idle minutes, when Read Aloud frees the\nmemory it used) needs a few seconds to load the voice.\n';
 
 // src/piper_server.py
 var piper_server_default = `# -*- coding: utf-8 -*-
@@ -1835,7 +2637,9 @@ var DEFAULT_SETTINGS = {
   speed: 1,
   maxLength: 300,
   paragraphPause: 0.5,
-  follow: true
+  follow: true,
+  lexicon: ""
+  // empty: no pronunciation lexicon
 };
 function userLocales() {
   const list = [...navigator.languages || [], navigator.language || ""];
@@ -2007,6 +2811,27 @@ var ReadAloudPlugin = class extends import_obsidian.Plugin {
     return this.edgeVoices;
   }
   /**
+   * The pronunciation lexicon: the note named in the settings, read afresh
+   * each time reading starts. A note that is missing or unreadable gives an
+   * empty lexicon, with a message in the console.
+   */
+  async loadLexicon() {
+    const file = this.settings.lexicon.trim();
+    if (!file) return [];
+    try {
+      const adapter = this.app.vault.adapter;
+      const where = (0, import_obsidian.normalizePath)(file);
+      if (!await adapter.exists(where)) {
+        console.warn(`Read Aloud: the pronunciation lexicon "${file}" does not exist.`);
+        return [];
+      }
+      return parseLexicon(await adapter.read(where));
+    } catch (err) {
+      console.warn("Read Aloud: the pronunciation lexicon could not be read:", err);
+      return [];
+    }
+  }
+  /**
    * What to read with: the Edge voice, or the .onnx file of the Piper voice
    * (null if none is installed).
    */
@@ -2096,7 +2921,8 @@ var ReadAloudPlugin = class extends import_obsidian.Plugin {
       next: null,
       paused: false,
       loading: true,
-      model: null
+      model: null,
+      lexicon: []
     };
     this.session = session;
     this.updateStatus();
@@ -2104,6 +2930,7 @@ var ReadAloudPlugin = class extends import_obsidian.Plugin {
     this.playhead = 0;
     try {
       session.model = await this.voiceModel();
+      session.lexicon = await this.loadLexicon();
     } catch (err) {
       if (this.session === session) this.stop();
       if (!this.usingEdge()) this.piper.stop();
@@ -2166,7 +2993,10 @@ var ReadAloudPlugin = class extends import_obsidian.Plugin {
     };
     const speaker = this.speaker();
     if (session.model) speaker.setVoice(session.model, this.settings.speed);
-    speaker.speak(track.id, seg.text);
+    speaker.speak(track.id, spokenText(seg.spoken, languageOfVoice(session.model), {
+      heading: seg.heading,
+      lexicon: session.lexicon
+    }));
     return track;
   }
   /** Starts reading the sentence `seg`, using its audio if it was prepared. */
@@ -2685,6 +3515,12 @@ var ReadAloudSettingTab = class extends import_obsidian.PluginSettingTab {
             name: "Voices folder",
             desc: `Leave empty to share the voices with calibre's e-book viewer. Voices from elsewhere (an .onnx file with its .onnx.json) can be put in this folder too. Click "Check again" above after changing it.`,
             control: { type: "text", key: "voicesDir", placeholder: "calibre's voices folder" }
+          },
+          {
+            name: "Pronunciation lexicon",
+            desc: 'Leave empty for none. The path of a note in this vault with a table of columns written, spoken and (optional) language, such as "Settings/Lexicon.md". Whole words in it are spoken as the spoken column says; the note itself stays as it is. Read when reading starts.',
+            aliases: ["respell", "pronunciation", "words"],
+            control: { type: "text", key: "lexicon", placeholder: "Path of a note" }
           }
         ]
       }
