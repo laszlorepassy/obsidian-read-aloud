@@ -112,6 +112,23 @@ export function chooseEdgeVoice(list: EdgeVoice[], chosen: string, locales: stri
   return FALLBACK_VOICE;
 }
 
+/**
+ * The voice for a note in the language `lang` (e.g. 'de' or 'de-AT'): the
+ * voice `current` if it speaks that language, else the voice of that
+ * language and country, else the preferred or first voice of the language;
+ * null if the list has none.
+ */
+export function edgeVoiceForLanguage(list: EdgeVoice[], current: string, lang: string): string | null {
+  const [language, country] = lang.toLowerCase().split(/[-_]/);
+  const locale = (list.find((v) => v.name === current)?.locale ?? localeOfVoice(current)).toLowerCase();
+  if (current && locale.split('-')[0] === language) return current;
+  const exact = country && list.find((v) => v.locale.toLowerCase() === `${language}-${country}`);
+  if (exact) return exact.name;
+  const preferred = PREFERRED[language];
+  if (preferred) return preferred;
+  return list.find((v) => v.locale.split('-')[0].toLowerCase() === language)?.name ?? null;
+}
+
 /** The voice's locale from its name, for one that is not in the list: "hu-HU-NoemiNeural" → "hu-HU". */
 export function localeOfVoice(name: string): string {
   const m = /^([a-z]{2,3}-[A-Za-z]{2,4}(?:-[A-Za-z]+)?)-[A-Z]/.exec(name);

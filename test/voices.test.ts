@@ -21,6 +21,38 @@ test('otherwise an installed voice in the user\'s language', () => {
   assert.strictEqual(v.chooseVoice(list.map((x) => ({ ...x, installed: false })), '', ['en']), null);
 });
 
+test('a note\'s lang property: de, de-AT, de_AT, DE-at; nothing else', () => {
+  assert.strictEqual(v.noteLanguage({ lang: 'de' }), 'de');
+  assert.strictEqual(v.noteLanguage({ lang: ' de-AT ' }), 'de-AT');
+  assert.strictEqual(v.noteLanguage({ lang: 'de_AT' }), 'de-AT');
+  assert.strictEqual(v.noteLanguage({ lang: 'DE-at' }), 'de-at');
+  assert.strictEqual(v.noteLanguage({ lang: 'German' }), null);
+  assert.strictEqual(v.noteLanguage({ lang: ['de'] }), null);
+  assert.strictEqual(v.noteLanguage({ title: 'x' }), null);
+  assert.strictEqual(v.noteLanguage(undefined), null);
+});
+
+test('a note in another language is read by an installed voice in it', () => {
+  const two = [...list, { key: 'de_DE-thorsten-high', lang: 'de_DE', name: 'thorsten', quality: 'high', installed: true },
+    { key: 'de_AT-anna-medium', lang: 'de_AT', name: 'anna', quality: 'medium', installed: true }];
+  assert.strictEqual(v.voiceForLanguage(two, 'en_US-amy-low', 'de'), 'de_DE-thorsten-high');
+  assert.strictEqual(v.voiceForLanguage(two, 'en_US-amy-low', 'de-DE'), 'de_DE-thorsten-high');
+  assert.strictEqual(v.voiceForLanguage(two, 'en_US-amy-low', 'de-at'), 'de_AT-anna-medium');
+  assert.strictEqual(v.voiceForLanguage(two, 'de_DE-thorsten-high', 'de-AT'), 'de_DE-thorsten-high', 'the chosen voice speaks it');
+  assert.strictEqual(v.voiceForLanguage(two, 'en_US-amy-low', 'en-GB'), 'en_US-amy-low');
+  assert.strictEqual(v.voiceForLanguage(two, 'en_US-amy-low', 'hu'), 'hu_HU-anna-medium');
+  assert.strictEqual(v.voiceForLanguage(list, 'en_US-amy-low', 'de'), null, 'thorsten is not installed');
+  assert.strictEqual(v.voiceForLanguage(list, 'en_US-amy-low', 'fr'), null);
+});
+
+test('of several voices in the note\'s language, the better quality reads', () => {
+  const german = [...list, { key: 'de_DE-kerstin-low', lang: 'de_DE', name: 'kerstin', quality: 'low', installed: true },
+    { key: 'de_DE-mls-medium', lang: 'de_DE', name: 'mls', quality: 'medium', installed: true },
+    { key: 'de_DE-eva_k-x_low', lang: 'de_DE', name: 'eva_k', quality: 'x_low', installed: true }];
+  assert.strictEqual(v.voiceForLanguage(german, 'en_US-amy-low', 'de'), 'de_DE-mls-medium');
+  assert.strictEqual(v.voiceForLanguage(german, 'de_DE-kerstin-low', 'de'), 'de_DE-kerstin-low', 'the chosen one stays');
+});
+
 test('preferred language for downloads', () => {
   assert.strictEqual(v.preferredLanguage(list, ['de']), 'de_DE');
   assert.strictEqual(v.preferredLanguage(list, ['hu-HU']), 'hu_HU');

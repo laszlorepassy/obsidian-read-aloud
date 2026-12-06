@@ -8,7 +8,8 @@ import * as http from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { secMsGec } from '../src/edge-token.ts';
 import {
-  EdgeClient, chooseEdgeVoice, edgeVoiceName, localeOfVoice, prosodyRate, ssmlMessage, trimEnd, cleanText,
+  EdgeClient, chooseEdgeVoice, edgeVoiceForLanguage, edgeVoiceName, localeOfVoice, prosodyRate, ssmlMessage, trimEnd,
+  cleanText,
   BUILT_IN_VOICES,
 } from '../src/edge-client.ts';
 
@@ -54,6 +55,20 @@ test('the voice: the chosen one, else Noémi for Hungarian, else the user\'s lan
   assert.strictEqual(chooseEdgeVoice(list, '', ['hu']), 'hu-HU-NoemiNeural');
   assert.strictEqual(chooseEdgeVoice(list, '', ['de-AT', 'en']), 'de-DE-KatjaNeural');
   assert.strictEqual(chooseEdgeVoice(list, '', ['xx-YY']), 'en-US-EmmaMultilingualNeural');
+});
+
+test('a note with a lang property: the current voice if it speaks it, else one in that language', () => {
+  const list = [...BUILT_IN_VOICES, { name: 'de-DE-KatjaNeural', locale: 'de-DE', gender: 'Female' },
+    { name: 'de-AT-IngridNeural', locale: 'de-AT', gender: 'Female' }];
+  assert.strictEqual(edgeVoiceForLanguage(list, 'hu-HU-TamasNeural', 'hu'), 'hu-HU-TamasNeural');
+  assert.strictEqual(edgeVoiceForLanguage(list, 'hu-HU-NoemiNeural', 'de'), 'de-DE-KatjaNeural');
+  assert.strictEqual(edgeVoiceForLanguage(list, 'hu-HU-NoemiNeural', 'de-AT'), 'de-AT-IngridNeural');
+  assert.strictEqual(edgeVoiceForLanguage(list, 'de-DE-KatjaNeural', 'de-at'), 'de-DE-KatjaNeural');
+  assert.strictEqual(edgeVoiceForLanguage(list, 'de-DE-KatjaNeural', 'en'), 'en-US-EmmaMultilingualNeural');
+  assert.strictEqual(edgeVoiceForLanguage(list, 'de-DE-KatjaNeural', 'en-GB'), 'en-GB-SoniaNeural');
+  assert.strictEqual(edgeVoiceForLanguage(list, 'de-DE-KatjaNeural', 'HU'), 'hu-HU-NoemiNeural');
+  assert.strictEqual(edgeVoiceForLanguage(list, 'fr-FR-DeniseNeural', 'fr'), 'fr-FR-DeniseNeural', 'a voice not in the list');
+  assert.strictEqual(edgeVoiceForLanguage(BUILT_IN_VOICES, 'hu-HU-NoemiNeural', 'de'), null);
 });
 
 test('silence after the last sound is cut to 0.3 seconds', () => {

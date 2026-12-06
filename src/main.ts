@@ -9,7 +9,7 @@ import { segment, speakable as segmentText } from './segmenter.ts';
 import { matchText, keyLength } from './text-match.ts';
 import { PiperClient } from './piper-client.ts';
 import {
-  EdgeClient, BUILT_IN_VOICES, chooseEdgeVoice, edgeVoiceName, fetchEdgeVoices, localeOfVoice,
+  EdgeClient, BUILT_IN_VOICES, chooseEdgeVoice, edgeVoiceForLanguage, edgeVoiceName, fetchEdgeVoices, localeOfVoice,
 } from './edge-client.ts';
 import type { EdgeVoice } from './edge-client.ts';
 import { findCalibre } from './calibre.ts';
@@ -69,6 +69,8 @@ interface Session {
   loading: boolean;
   /** The Piper .onnx file, or the Edge voice, read with. */
   model: string | null;
+  /** The language the note asks for in its `lang` property, e.g. 'de'; null if none. */
+  lang: string | null;
 }
 
 /** The parts of the two speech clients that reading uses. */
@@ -343,13 +345,44 @@ class ReadAloudPlugin extends Plugin {
 
   /**
    * What to read with: the Edge voice, or the .onnx file of the Piper voice
-   * (null if none is installed).
+   * (null if none is installed). For a note with a `lang` property, a voice
+   * in that language; if there is none, the chosen voice, and a notice says
+   * so unless `quiet`.
    */
-  async voiceModel(): Promise<string | null> {
-    if (this.usingEdge()) return this.edgeVoice();
+  async voiceModel(lang: string | null = null, quiet = false): Promise<string | null> {
+    if (this.usingEdge()) return this.edgeVoiceFor(lang, quiet);
     const { voices: list, dir } = await this.catalog();
-    const key = voices.chooseVoice(list, this.settings.voice, userLocales());
+    let key = voices.chooseVoice(list, this.settings.voice, userLocales());
+    if (key && lang) key = voices.voiceForLanguage(list, key, lang) ?? this.noVoiceFor(lang, key, quiet);
     return key ? path.join(dir, key + '.onnx') : null;
+  }
+
+  /**
+   * The Edge voice for a note in the language `lang`. A language the
+   * built-in voices lack is looked up in the service's list, loaded once.
+   */
+  async edgeVoiceFor(lang: string | null, quiet: boolean): Promise<string> {
+    const current = this.edgeVoice();
+    if (!lang) return current;
+    let voice = edgeVoiceForLanguage(this.edgeVoices ?? BUILT_IN_VOICES, current, lang);
+    if (!voice && !this.edgeVoices) {
+      try {
+        voice = edgeVoiceForLanguage(await this.loadEdgeVoices(), current, lang);
+      } catch { /* the list cannot be loaded: only the built-in voices */ }
+    }
+    return voice ?? this.noVoiceFor(lang, current, quiet);
+  }
+
+  /** No voice speaks the note's language: says so, and reads with `voice`. */
+  noVoiceFor(lang: string, voice: string, quiet: boolean): string {
+    if (!quiet) {
+      const language = voices.languageName(lang);
+      new Notice(this.usingEdge()
+        ? `Read Aloud: Microsoft Edge has no ${language} voice (lang: ${lang}), so the chosen voice reads this note.`
+        : `Read Aloud: no ${language} voice is installed (lang: ${lang}), so the chosen voice reads this note.`
+          + ' Download one in the settings.', 10000);
+    }
+    return voice;
   }
 
   /** Reads a sample sentence with a voice, for the settings. */
@@ -431,6 +464,7 @@ class ReadAloudPlugin extends Plugin {
     // voice takes a few seconds the first time.
     const session: Session = {
       view, cm, file: view.file, current: null, next: null, paused: false, loading: true, model: null,
+      lang: view.file ? voices.noteLanguage(this.app.metadataCache.getFileCache(view.file)?.frontmatter) : null,
     };
     this.session = session;
     this.updateStatus();
@@ -439,7 +473,7 @@ class ReadAloudPlugin extends Plugin {
     this.playhead = 0;
 
     try {
-      session.model = await this.voiceModel();
+      session.model = await this.voiceModel(session.lang, retried);
     } catch (err) {
       if (this.session === session) this.stop();
       if (!this.usingEdge()) this.piper.stop();   // a server that does not answer is started anew next time
@@ -861,7 +895,7 @@ class ReadAloudPlugin extends Plugin {
   async voiceChanged(): Promise<void> {
     if (!this.session || this.session.loading) return;
     try {
-      const model = await this.voiceModel();
+      const model = await this.voiceModel(this.session.lang, true);
       if (model && this.session) this.session.model = model;
     } catch { /* keep the voice it had */ }
   }
@@ -1141,7 +1175,8 @@ class ReadAloudSettingTab extends PluginSettingTab {
     return [
       {
         name: 'Voice',
-        desc: 'The Microsoft Edge voice that reads your notes. Choose one in the language of your notes.',
+        desc: 'The Microsoft Edge voice that reads your notes. Choose one in the language of your notes.'
+          + ' A note with a lang property (e.g. lang: de) is read by a voice in that language.',
         aliases: ['edge', 'microsoft'],
         control: { type: 'dropdown', key: 'edgeVoice', options: this.edgeVoiceOptions() },
       },
@@ -1221,7 +1256,8 @@ class ReadAloudSettingTab extends PluginSettingTab {
     return [
       {
         name: 'Voice',
-        desc: 'The voice that reads your notes.',
+        desc: 'The voice that reads your notes. A note with a lang property (e.g. lang: de) is read by'
+          + ' an installed voice in that language.',
         control: { type: 'dropdown', key: 'voice', options },
       },
       {
