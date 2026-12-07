@@ -57,6 +57,14 @@ to disclose:
   folder.
 - **Desktop only**, as it runs a program; it does not work on phones or
   tablets.
+- **Some newer voices sound wrong.** calibre's Piper (9.20 at least) does
+  not know the diphthongs that voices exported with Piper 1.5 are trained
+  with (`vowel_clusters` in the voice's `.onnx.json`), and garbles their
+  speech: with the current `de_DE-thorsten-medium`, German "am" sounds
+  like "ei-am". If a voice sounds wrong, look for `"piper_version": "1.5`
+  in its `.onnx.json` and choose another voice of that language.
+  One workaround is to install the larger high-quality version: 
+  de_DE-thorsten-high this works fine.
 
 ## How it works
 
