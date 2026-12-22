@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { segment, speakable } from '../src/segmenter.ts';
+import { blocks, segment, speakable } from '../src/segmenter.ts';
 
 const texts = (src: string, opts?: { maxLength?: number }) => segment(src, opts).map((s) => s.text);
 
@@ -104,4 +104,52 @@ test('a big paragraph is cut quickly', () => {
   const start = Date.now();
   segment('Ez egy mondat 123. Másik mondat. '.repeat(3000));
   assert.ok(Date.now() - start < 1000, `${Date.now() - start} ms`);
+});
+
+/** Kinds and spoken texts of the non-empty blocks and sentences of a note, offsets aside. */
+const shape = (src: string) => ({
+  kinds: blocks(src).filter((b) => speakable(src.slice(b.from, b.to))).map((b) => b.kind),
+  texts: texts(src),
+});
+
+test('typed sections read like the callouts they came from', () => {
+  const pairs: [string, string, string][] = [
+    ['plain titled, 2 paragraphs',
+      ['Before.', '', '> [!warning]+ Admin rights', '> The installer needs elevated rights.', '>', '> Run it twice.', '', 'After.'].join('\n'),
+      ['Before.', '', '### + warning; Admin rights ', '', 'The installer needs elevated rights.', '', 'Run it twice.', '', '### ', '', 'After.'].join('\n')],
+    ['folded',
+      ['> [!note]- Folded one', '> Hidden text.', '', 'After.'].join('\n'),
+      ['### - note; Folded one ', '', 'Hidden text.', '', '### ', '', 'After.'].join('\n')],
+    ['title-less',
+      ['> [!note]+', '> Body only.'].join('\n'),
+      ['### + note; ', '', 'Body only.'].join('\n')],
+    ['tag form',
+      ['> [!info]+ Tagged', '> Some info.'].join('\n'),
+      ['### + #info Tagged ', '', 'Some info.'].join('\n')],
+    ['capitalised type',
+      ['> [!definition]+ Term', '> Means a thing.'].join('\n'),
+      ['#### Definition; Term ', '', 'Means a thing.'].join('\n')],
+    ['block ID line',
+      ['> [!tip]+ With id', '> Text here.', '^abc123'].join('\n'),
+      ['### + tip; With id ', '^abc123', '', 'Text here.'].join('\n')],
+  ];
+  for (const [name, callout, typed] of pairs) {
+    const expected = shape(callout);
+    const actual = shape(typed);
+    // A title-less callout has an empty title block; only the spoken texts matter there.
+    assert.deepStrictEqual(actual.texts, expected.texts, name);
+    assert.deepStrictEqual(actual.kinds, expected.kinds, name);
+  }
+});
+
+test('an empty heading speaks nothing and ends the section', () => {
+  const src = ['### + note; Title ', '', 'Inside.', '', '### ', '', 'Outside.'].join('\n');
+  assert.deepStrictEqual(texts(src), ['Title', 'Inside.', 'Outside.']);
+  assert.deepStrictEqual(blocks(src).map((b) => b.kind), ['callout', 'quote', 'paragraph']);
+});
+
+test('a heading with a blank before the semicolon stays an ordinary heading', () => {
+  const src = ['### Reading the code; x', '', 'Body.'].join('\n');
+  assert.deepStrictEqual(blocks(src).map((b) => b.kind), ['heading', 'paragraph']);
+  assert.deepStrictEqual(texts(src), ['Reading the code; x', 'Body.']);
 });

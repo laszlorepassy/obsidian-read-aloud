@@ -48,6 +48,7 @@ var HEADING = /^(\s{0,3}#{1,6}\s+)/;
 var LIST_ITEM = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?)/;
 var QUOTE = /^(\s*(?:>\s?)+)/;
 var CALLOUT = /^\s*(?:>\s?)+\[!\w[\w-]*\][+-]?\s*/;
+var TYPED = /^(?:[+-]\s*)?(?:[A-Za-z][\w-]*;(?:\s+(.*))?$|#[A-Za-z][\w-]*(?:\s+(.*))?$)/;
 var TABLE_ROW = /^\s*\|/;
 var TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 var RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
@@ -78,6 +79,7 @@ function blocks(text) {
     close();
     state.current = { from, to, kind };
   };
+  let section = 0;
   const bodyStart = frontMatterEnd(text);
   for (const line of lines(text)) {
     if (line.end < bodyStart) continue;
@@ -107,9 +109,33 @@ function blocks(text) {
       continue;
     }
     let m;
-    if (m = HEADING.exec(t)) {
-      open(line.start + m[1].length, line.end, "heading");
+    const bare = /^\s{0,3}(#{1,6})\s*$/.exec(t);
+    if (bare) {
       close();
+      if (section && bare[1].length <= section) section = 0;
+    } else if (m = HEADING.exec(t)) {
+      const level = m[1].trim().length;
+      if (section && level <= section) section = 0;
+      const rest = t.slice(m[1].length).trimEnd();
+      const typed = TYPED.exec(rest);
+      if (typed) {
+        section = level;
+        const title = typed[1] ?? typed[2] ?? "";
+        if (title.trim()) {
+          const end = line.start + m[1].length + rest.length;
+          open(end - title.length, end, "callout");
+          close();
+        }
+      } else {
+        open(line.start + m[1].length, line.end, "heading");
+        close();
+      }
+    } else if (section && /^\s*\^[\w-]+\s*$/.test(t)) {
+      close();
+    } else if (section && !CALLOUT.test(t)) {
+      const item = LIST_ITEM.exec(t);
+      if (state.current && state.current.kind === "quote" && !item) state.current.to = line.end;
+      else open(line.start + (item ? item[1].length : t.length - t.trimStart().length), line.end, "quote");
     } else if (TABLE_ROW.test(t)) {
       close();
       if (!TABLE_SEPARATOR.test(t)) result.push({ from: line.start, to: line.end, kind: "table" });
