@@ -14,7 +14,7 @@ import {
 import type { EdgeVoice } from './edge-client.ts';
 import { findCalibre } from './calibre.ts';
 import * as voices from './voices.ts';
-import { readingField, showReading, readingRange } from './highlight.ts';
+import { readingField, showReading, readingRange, READING_POSITION } from './highlight.ts';
 import type { App, Setting, SettingDefinitionItem, SettingGroupItem, TFile } from 'obsidian';
 import type { EditorView } from '@codemirror/view';
 import type { Sentence } from './segmenter.ts';
@@ -790,7 +790,11 @@ class ReadAloudPlugin extends Plugin {
       this.previewWin = win;
       if (scroll) {
         const el = marked.startContainer.parentElement;
-        if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        const scroller = el?.closest('.markdown-preview-view');
+        if (scroller) {
+          const offset = marked.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          scroller.scrollBy({ top: offset - scroller.clientHeight * READING_POSITION, behavior: 'smooth' });
+        }
       }
     } catch { /* reading view internals changed; just no highlight there */ }
   }

@@ -1507,9 +1507,13 @@ var readingField = import_state.StateField.define({
   },
   provide: (f) => import_view.EditorView.decorations.from(f, (v) => v.deco)
 });
+var READING_POSITION = 0.55;
 function showReading(view, range, scroll) {
   const effects = [setReading.of(range)];
-  if (range && scroll) effects.push(import_view.EditorView.scrollIntoView(range.from, { y: "nearest", yMargin: 80 }));
+  if (range && scroll) {
+    const yMargin = view.scrollDOM.clientHeight * READING_POSITION;
+    effects.push(import_view.EditorView.scrollIntoView(range.from, { y: "start", yMargin }));
+  }
   view.dispatch({ effects });
 }
 function readingRange(view) {
@@ -2430,7 +2434,11 @@ var ReadAloudPlugin = class extends import_obsidian.Plugin {
       this.previewWin = win;
       if (scroll) {
         const el = marked.startContainer.parentElement;
-        if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        const scroller = el?.closest(".markdown-preview-view");
+        if (scroller) {
+          const offset = marked.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          scroller.scrollBy({ top: offset - scroller.clientHeight * READING_POSITION, behavior: "smooth" });
+        }
       }
     } catch {
     }

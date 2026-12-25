@@ -53,13 +53,19 @@ const readingField = StateField.define<Reading>({
   provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
 });
 
+/** Where the sentence being read is kept: this far down the visible height. */
+const READING_POSITION = 0.55;
+
 /**
  * Highlights the sentence { from, to, block: { from, to } } (null clears it),
- * scrolling it into view if asked.
+ * scrolling it to just below the middle of the screen if asked.
  */
 function showReading(view: EditorView, range: ReadingRange | null, scroll: boolean): void {
   const effects: Effect<unknown>[] = [setReading.of(range)];
-  if (range && scroll) effects.push(EditorView.scrollIntoView(range.from, { y: 'nearest', yMargin: 80 }));
+  if (range && scroll) {
+    const yMargin = view.scrollDOM.clientHeight * READING_POSITION;
+    effects.push(EditorView.scrollIntoView(range.from, { y: 'start', yMargin }));
+  }
   view.dispatch({ effects });
 }
 
@@ -74,4 +80,4 @@ function setReadingForTest(range: ReadingRange | null): Effect<ReadingRange | nu
   return setReading.of(range);
 }
 
-export { readingField, showReading, readingRange, setReadingForTest };
+export { READING_POSITION, readingField, showReading, readingRange, setReadingForTest };
