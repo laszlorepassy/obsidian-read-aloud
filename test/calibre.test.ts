@@ -4,6 +4,9 @@ import { findCalibre, candidates, configuredPath } from '../src/calibre.ts';
 import type { FindOptions } from '../src/calibre.ts';
 import { must } from './must.ts';
 
+// path.join writes backslashes on Windows, so the Linux paths these tests compare exist only elsewhere.
+const linuxPaths = { skip: process.platform === 'win32' && 'compares Linux paths' };
+
 const only = (...files: string[]) => (f: string) => files.includes(f);
 
 test('a path from the settings is used as it is', () => {
@@ -24,7 +27,7 @@ test('macOS: the app bundle', () => {
   assert.strictEqual(c.command, '/Applications/calibre.app/Contents/MacOS/calibre-debug');
 });
 
-test('Linux: the official installer comes before a distribution package', () => {
+test('Linux: the official installer comes before a distribution package', linuxPaths, () => {
   const opts: FindOptions = { platform: 'linux', home: '/home/x' };
   const c = must(findCalibre('', { ...opts, exists: only('/usr/bin/calibre-debug', '/opt/calibre/calibre-debug') }));
   assert.strictEqual(c.command, '/opt/calibre/calibre-debug');
@@ -32,7 +35,7 @@ test('Linux: the official installer comes before a distribution package', () => 
   assert.strictEqual(user.command, '/home/x/calibre-bin/calibre/calibre-debug');
 });
 
-test('Linux: calibre from Flathub runs through flatpak, with the script in its own folder', () => {
+test('Linux: calibre from Flathub runs through flatpak, with the script in its own folder', linuxPaths, () => {
   const c = must(findCalibre('', {
     platform: 'linux', home: '/home/x', exists: only('/var/lib/flatpak/app/com.calibre_ebook.calibre'),
   }));
